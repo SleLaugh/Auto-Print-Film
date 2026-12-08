@@ -1,0 +1,53 @@
+# AutoPrintFilm 项目协作约定
+
+本文件适用于整个仓库，包括 Python 影像流水线和 `服务端/` 下调用它的 C# Worker。
+
+## 开始修改前
+
+- 查找业务规则时，从[设计文档总索引](docs/superpowers/README.md)进入，先读对应目录的 README，再按它的阅读顺序打开与任务直接相关的 1～3 份设计。跨阶段、请求或报告问题查[架构索引](docs/superpowers/architecture/README.md)。单模块问题按下表定位。
+- 确认当前行为时，依次核对运行时代码与实际配置、直接验证该行为的自动测试、当前设计、尚未完成的计划。追溯旧行为或迁移原因时再查[归档索引](docs/superpowers/archive/README.md)。归档计划里的复选框只记录当时的工作。
+
+| 修改内容 | 优先阅读 |
+| --- | --- |
+| 空间校正、标签定位、解剖几何 | [定位模块](docs/superpowers/modules/localization/README.md) |
+| 切法选择、椎间隙 | [切割模块](docs/superpowers/modules/cutting/README.md) |
+| 层厚、层间距、数量、范围覆盖 | [切片模块](docs/superpowers/modules/slicing/README.md) |
+| MPR/CPR 规划、采样和取景 | [重建模块](docs/superpowers/modules/reconstruction/README.md) |
+| DICOM 写盘、命名、定位图 | [DICOM 模块](docs/superpowers/modules/dicom/README.md) |
+| 窗宽窗位、像素显示 | [显示模块](docs/superpowers/modules/viewer/README.md) |
+| 启动参数、批量脚本、输出目录 | [项目 README](README.md) |
+| 跨序列缓存复用、部署、容量诊断 | [缓存复用](docs/series-reuse.md)、[生产部署](docs/production.md)、[主机诊断](docs/host-diagnostics.md) |
+| Ubuntu 24.04 现场装机、GPU 排障或发布验收 | [外部推理环境指南](docs/01_nnUNet_推理环境部署指南.docx)、[便携包部署指南](docs/02_AutoPrintFilm_便携式发布包部署指南.docx)。安装版本和路径对应指南所述现场，所需模型按目标版本的部位配置核对。 |
+
+## 修改代码和配置
+
+- 默认流水线按前处理、分割、空间校正、标签定位、解剖分析、切片规划、图像重建、校验与报告八阶段运行。改阶段输入输出时，从 [Pipeline](src/core/pipeline.py) 跟到生产和消费该结果的阶段，同时核对阶段结果契约和测试。
+- 调整部位、模型或切法时，统一修改 `src/config/slice_part_config.json`。先定义标签别名，检查模型规则覆盖所需扫描层厚且闭区间无重叠。分别配置回正输入 `localization.pose` 和具名区域 `localization.regions`，再由 `slice_rules` 引用区域。字段和配套校验见[部位配置说明](src/config/README.md)。
+- 应用依赖与外部推理环境分别维护。nnUNet、PyTorch、CUDA 和模型由外部环境提供。改推理调用时核对 `src/config/nnuNet_config.json` 和外部适配脚本；改发布流程时用 `./dev build` 验证外置配置和随包适配脚本。
+- 运行 CLI 或病例回归时，为每个并行任务分配独占的 `-o` 输出目录。预检成功后会清理该目录的旧业务结果。第一、二阶段持久缓存位于 `-c`，共享缓存时保留写锁和等待后复查逻辑。
+- 改跨序列复用时，由 Worker 传入同一检查的母目录，Python 核验影像体素、物理几何和相应缓存的适用条件。命中后仍按当前请求生成最终 DICOM、UID、源影像引用和报告。
+- 调整交付或服务调用时，一起核对 [Python 报告](src/core/delivery_report.py) 和 [C# Worker](服务端/Apps/ElincloudAISliceServer.AISliceDicomService/AISliceDicomWorker.cs)。`report.json` 原子发布，失败报告包含 `Success=false`、错误消息和空 `PlaneList`。改 DICOM 写出时保留 SimpleITK/GDCM 的进程内串行写盘保护和第八阶段对最终文件的校验。
+
+## 验证变更
+
+源码开发和 CI 使用 Python 3.10 或 3.11。以下命令从项目根目录运行。在项目 `.venv` 中安装 `requirements-dev.txt`，再按改动选择验证。
+
+- 修改部位配置后，用项目 Python 执行 `python -m json.tool src/config/slice_part_config.json` 和 `python -c "from src.config import load_slice_part_config; load_slice_part_config()"`，分别检查 JSON 语法和业务规则。相关回归可运行 `bash scripts/test.sh tests/test_config_loader.py tests/test_segmentation_model_matching.py`。
+- 修改业务行为时补齐对应回归。Linux/macOS 用 `bash scripts/test.sh`，Windows 用 `.\scripts\test.ps1`，均可追加 pytest 文件或用例参数。检查文档与实现的一致性可运行 `bash scripts/test.sh tests/test_documentation_consistency.py`。
+- 核对批量病例参数时先用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
+- 验证重建优化时，基线和修改版使用相同的原图、分割结果和请求，分别写入独立目录。用 `python -m scripts.compare_results 基准结果目录 待比较结果目录` 比较交付报告，再核对 DICOM 数量、解码像素、位置、方向、间距和层厚。测阶段耗时时关闭 profiler，并保持缓存状态一致。
+- 验证外部推理环境时，使用新输出和空缓存，确认本次确实执行了分割。验证方案 6 的 GPU 输入重采样时，在配置的外部解释器中运行指南的 CuPy 三次插值检查，再从本次 nnUNet 日志核对实际后端。`identity` 表示本例无需改变尺寸。
+- 复现完整 [CI 检查](.github/workflows/ci.yml)时，在已激活的项目环境中依次运行以下命令。修改批量脚本时另运行 `bash -n scripts/batch_test_plan.sh`。
+
+```bash
+python -m compileall -q main.py src scripts tests
+python -m ruff check dev main.py src tests scripts
+python -m pytest -q
+```
+
+## 注释和文档维护
+
+- 新增或修改的文档正文使用中文，技术名词、标识符、路径、命令和 DICOM tag 保持原样。重要方法要交代职责、输入、输出和边界条件。医学语义、方向向量与物理坐标、层厚与层间距、标签映射、异常保护和阶段交接用中文注释说明。
+- 请求字段、阶段输入输出、缓存、配置或可观察结果有变化时，同轮更新对应的当前设计和目录 README，并逐项核对代码、测试与文档。索引只写阅读顺序和规则摘要。
+- 在 `docs/superpowers/` 下，跨阶段设计放 `architecture/`，模块设计放相应的 `modules/<模块>/`，图片随设计存放。设计用 `YYYY-MM-DD-中文主题设计.md`，计划用 `YYYY-MM-DD-中文主题.md`。
+- 当前计划放 `plans/`，完成后在同一轮提交中移入 `archive/plans/`。一次性审阅放 `archive/reviews/`，被替代的设计放 `archive/specs_old/` 并在文件顶部链接替代设计。`specs/` 仅保留旧路径索引。

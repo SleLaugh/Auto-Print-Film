@@ -25,8 +25,7 @@ Python 调用时显式传入的 `pipeline.series_reuse_enabled` 优先于环境�
 ```
 
 `--series_cache_parent` 是兼容写法。现有 `--cache_dir` 继续指向本序列自己的 `cache` 目录。
-仓库内 `服务端/AISliceDicomService.cs` 已在启动 Python 时，根据既有
-`<检查>/<序列>/cache` 路径推导检查母目录并补传此参数，不参与影像匹配、标签判断或队列变更。
+[C# Worker](../服务端/Apps/ElincloudAISliceServer.AISliceDicomService/AISliceDicomWorker.cs) 启动切片程序时，从 `<检查>/<序列>/cache` 推导检查母目录并传入此参数。Python 负责校验影像和缓存。
 请求字典使用 `series_cache_parent`，同时接受兼容字段 `SeriesCacheParent`：
 
 ```json

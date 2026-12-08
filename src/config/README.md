@@ -607,5 +607,5 @@ python -c "from src.config import load_slice_part_config; load_slice_part_config
 修改后建议运行与配置直接相关的测试：
 
 ```bash
-python -m unittest tests.test_config_loader tests.test_segmentation_model_matching
+python -m pytest -q tests/test_config_loader.py tests/test_segmentation_model_matching.py
 ```

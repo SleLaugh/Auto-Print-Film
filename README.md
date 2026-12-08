@@ -37,7 +37,7 @@ JSON 配置，应用目录和压缩包都会包含。仅在需要沿用上次 `d
 nnUNet、PyTorch 和模型继续使用外部环境，通过 `nnuNet_config.json` 配置路径，不打入包。
 新机器克隆项目后先运行一次 `./dev install-command`，或直接使用 `./dev build`。
 支持 `ExecutablePath` 的 .NET Worker 直接启动程序，未设置时保留
-`PythonExecutablePath` + `MainScriptPath` 兼容方式。当前服务调用路径为
+`PythonExecutablePath` + `MainScriptPath` 兼容方式。服务调用路径示例为
 `/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm`；移动目录后同步调整
 服务配置中的 `ExecutablePath`。只有使用尚未支持该字段的旧 Worker 时，才需先改造并
 重新发布 Worker。
@@ -103,7 +103,7 @@ python -m pip install -r requirements.txt
 src/config/nnuNet_config.json
 ```
 
-本项目只调用训练好的模型做推理。当前项目入口和按模型选择重采样设备的配置如下：
+本项目使用已有权重推理。下例保留项目适配入口和模型设备映射。请将模型目录和外部 Python 路径换成目标机的实际位置。
 
 ```json
 {
@@ -151,8 +151,7 @@ src/config/nnuNet_config.json
 
 方案 6 的 GPU 输入重采样需要外部 nnUNet Python 可导入 CuPy。可在该外部环境安装与
 CUDA 兼容的 CuPy，也可将独立依赖目录通过 `GPU_INPUT_CUPY_PATH` 传给服务及子进程。
-本机外部 `/home/peng/opt/fsl/bin/python` 已安装 CuPy 13.6.0 和 fastrlock 0.8.3，
-直接运行当前配置即可；安装没有升级 NumPy，也没有修改 nnUNet/PyTorch 文件。
+部署时在 `nnUNet_python` 指向的解释器里实际执行 CuPy 三次插值，再用新缓存运行需要 GPU 重采样的病例，核对 nnUNet 日志中的后端。
 CuPy 不属于主应用的基础依赖。
 
 推理速度和后台进程数可以通过同一 JSON 的顶层字段调整。以下与当前仓库配置一致：
@@ -540,7 +539,7 @@ stdout/stderr 各自末尾最多 64 KiB，其余日志开关保持原值；显�
 对比两次批量执行的交付报告（会忽略不同结果目录造成的绝对路径差异）：
 
 ```bash
-python scripts/compare_results.py \
+python -m scripts.compare_results \
   /home/peng/03_data/demo/Image/result/基准病例 \
   /home/peng/03_data/demo/Image/result/待比较病例
 ```
@@ -1061,14 +1060,9 @@ fail-fast 被跳过的后续阶段。默认主链中的
 
 ## 配置优先级
 
-框架配置按以下顺序生效：
+对模型根目录等 nnUNet 设置，程序依次采用显式 Python 参数、对应环境变量、配置文件和内建默认值。例如，Worker 进程继承的非空 `nnUNet_results` 会覆盖 JSON 中的路径。
 
-```text
-显式调用参数 > 环境变量 > 本机配置 > 仓库默认配置
-```
-
-当前 `nnuNet_config.json` 保留已有的模型根目录。迁移到其他机器时按实际位置调整
-`nnUNet_results`，也可以将该项设为空，再通过同名环境变量配置模型根目录。
+日志和流水线设置按字段读取显式配置和文件配置。跨序列复用开关还支持 `AUTOPRINTFILM_SERIES_REUSE_ENABLED`，优先级在显式配置与文件配置之间。
 
 程序启动后会先检查请求能力、输入目录、输出目录关系、nnUNet 命令和模型目录；
 预检失败不会清理旧业务结果；入口仍会尽力写入失败 `report.json`，因此可能创建输出目录。

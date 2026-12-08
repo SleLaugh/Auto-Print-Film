@@ -1,6 +1,6 @@
 # 本地单分支送测与发布
 
-在开发目录写代码，在测试目录验收。两个目录各有独立的 Git 仓库，都使用 `main`。只有从测试目录发布时才需要连接 GitHub。
+在项目父目录 `/data/code/Auto-Print-Film` 下，打开 `dev/` 开发，打开 `test/` 验收和发布。两个目录各有独立的 Git 仓库，都使用 `main`。只有从测试目录发布时才需要连接 GitHub。
 
 ```mermaid
 flowchart LR
@@ -12,15 +12,15 @@ flowchart LR
 
 | 在哪里操作 | 用途 | 无参数 `git push` 的目的地 |
 | --- | --- | --- |
-| `/data/code/Auto-Print-Film` | 编辑、提交、送测 | `test` 指向本机测试目录 |
-| `/data/code/Auto-Print-Film-test` | 测试、病例验收、发布 | `origin` 指向现有 GitHub 仓库 |
+| `/data/code/Auto-Print-Film/dev` | 编辑、提交、送测 | `test` 指向本机测试目录 |
+| `/data/code/Auto-Print-Film/test` | 测试、病例验收、发布 | `origin` 指向现有 GitHub 仓库 |
 
 ## 日常操作
 
 ### 1. 在开发目录提交并送测
 
 ```bash
-cd /data/code/Auto-Print-Film
+cd /data/code/Auto-Print-Film/dev
 git status --short
 git add -p
 git diff --cached
@@ -33,7 +33,7 @@ git push
 ### 2. 在测试目录验收
 
 ```bash
-cd /data/code/Auto-Print-Film-test
+cd /data/code/Auto-Print-Film/test
 git status --short
 git log -1 --oneline
 bash scripts/test.sh
@@ -47,7 +47,7 @@ bash scripts/test.sh
 - **通过**时，在测试目录执行以下命令。确认工作区干净、提交号与本轮验收记录一致后，再执行最后一行。
 
 ```bash
-cd /data/code/Auto-Print-Film-test
+cd /data/code/Auto-Print-Film/test
 git status --short
 git log -1 --oneline
 git push
@@ -64,8 +64,8 @@ git push
 以下命令适用于开发目录已检出 `main`、`origin` 已指向项目远端、测试目录和名为 `test` 的远端尚未创建的情况。已配置好的机器直接使用上面的日常操作。
 
 ```bash
-cd /data/code/Auto-Print-Film
-test_repo=/data/code/Auto-Print-Film-test
+cd /data/code/Auto-Print-Film/dev
+test_repo=/data/code/Auto-Print-Film/test
 git clone --no-local --single-branch --branch main . "$test_repo"
 git -C "$test_repo" remote set-url origin "$(git remote get-url origin)"
 git -C "$test_repo" remote set-url --push origin "$(git remote get-url --push origin)"
@@ -82,7 +82,7 @@ git config push.default current
 测试目录使用独立的 Python 环境。下面是本机 Python 3.11 的路径，换机时可替换为当地的 Python 3.10 或 3.11 解释器。
 
 ```bash
-cd /data/code/Auto-Print-Film-test
+cd /data/code/Auto-Print-Film/test
 /opt/apf-python/cpython-3.11-linux-x86_64-gnu/bin/python -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 ```

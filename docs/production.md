@@ -15,7 +15,7 @@
 dev build
 ```
 
-本机已注册 `dev`。其他机器克隆项目后可用 `./dev build`；要省略 `./`，先注册一次：
+新克隆的源码可直接运行 `./dev build`。要使用上面的 `dev build` 简写，先注册一次：
 
 ```bash
 ./dev install-command
@@ -67,7 +67,7 @@ nnUNet、PyTorch、CUDA 和模型继续使用现有外部环境，不打入应�
 sha256sum -c AutoPrintFilm-linux-x64.tar.gz.sha256
 ```
 
-当前服务的程序与配置路径为：
+以下是一处已有部署的路径示例。请按目标机的位置设置程序和外置配置路径。
 
 ```text
 程序：/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm
@@ -92,7 +92,7 @@ tar -xzf AutoPrintFilm-linux-x64.tar.gz -C /home/peng/03_data/production && \
 
 支持 `ExecutablePath` 的 .NET Worker 在该字段非空时直接启动程序，**不添加 `main.py` 参数**；未设置时继续使用原来的 `PythonExecutablePath` + `MainScriptPath` 方式。
 
-按实际程序位置合并或更新服务配置中的字段；当前服务使用：
+按实际程序位置合并服务配置中的 `ExecutablePath`。例如：
 
 ```json
 {
@@ -283,11 +283,7 @@ GPU 输出重采样；`scheme6` 在 GPU 模型上增加输入 cubic 重采样、
 重采样和类型转换、GPU 输出标签合并。网络、权重、裁剪、归一化以及最终文件格式不变。
 真实分割输入或级联模型不走临时掩膜跳过步骤。
 
-方案 6 需要外部 nnUNet Python 能导入 CuPy 及其依赖。本机
-`/home/peng/opt/fsl/bin/python` 已安装 CuPy 13.6.0 和 fastrlock 0.8.3，直接使用当前配置
-即可；安装没有升级 NumPy 或替换 nnUNet/PyTorch。迁移机器时为该外部 Python 准备
-与 CUDA 兼容的 CuPy。也可使用独立安装目录，通过服务环境变量 `GPU_INPUT_CUPY_PATH`
-传给推理子进程。例如本机保留的独立对比依赖目录：
+方案 6 的 GPU 输入重采样需要目标机的外部 nnUNet Python 能执行 CuPy 三次插值。按目标机的 CUDA 版本准备依赖，并在 `nnUNet_python` 指向的解释器中验证。使用独立依赖目录时，通过服务环境变量 `GPU_INPUT_CUPY_PATH` 传给推理子进程。以下路径取自一次对照试验：
 
 ```bash
 export GPU_INPUT_CUPY_PATH=/home/peng/03_data/demo/Image/scheme6_compare_10000740_10000755/deps

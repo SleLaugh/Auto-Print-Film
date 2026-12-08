@@ -1069,7 +1069,7 @@ fail-fast 被跳过的后续阶段。默认主链中的
 
 ## 运行测试
 
-开发目录送测、测试目录验收后推送 GitHub 的操作见[本地单分支送测与发布指南](docs/local-git-workflow.md)。
+在 VS Code 中用 `dev` 送测、用 `test` 验收并发布到 GitHub。同步按钮的含义、版本核对、失败回退和换机配置见[本地单分支送测与发布指南](docs/local-git-workflow.md)。
 
 Linux / macOS：
 

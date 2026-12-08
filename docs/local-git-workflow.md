@@ -1,67 +1,65 @@
 # 本地单分支送测与发布
 
-在项目父目录 `/data/code/Auto-Print-Film` 下，打开 `dev/` 开发，打开 `test/` 验收和发布。两个目录各有独立的 Git 仓库，都使用 `main`。只有从测试目录发布时才需要连接 GitHub。
+日常只记两个位置：在 VS Code 的 **dev** 行点「同步更改」是本机送测，在 **test** 行点「同步更改」是向 GitHub 同步。发布时，以已经验收的提交号为准。
 
 ```mermaid
 flowchart LR
-    D["开发目录 main"] -->|"提交后 git push"| T["本机测试目录 main"]
-    T --> Q{"测试通过？"}
-    Q -->|"否，回开发目录修复"| D
-    Q -->|"是，在测试目录 git push"| G["现有 GitHub 仓库 main"]
+    D["dev · main<br/>选择文件或改动行，提交"] -->|"本地送测"| T["test · main<br/>自动收到完整提交，验收"]
+    T -->|"失败，回 dev 修复或撤回"| D
+    T -->|"通过，从 test 发布"| G["GitHub · main"]
 ```
 
-| 在哪里操作 | 用途 | 无参数 `git push` 的目的地 |
-| --- | --- | --- |
-| `/data/code/Auto-Print-Film/dev` | 编辑、提交、送测 | `test` 指向本机测试目录 |
-| `/data/code/Auto-Print-Film/test` | 测试、病例验收、发布 | `origin` 指向现有 GitHub 仓库 |
+| 位置 | 用途 | 本地 main 跟踪谁 | 默认推送到 |
+| --- | --- | --- | --- |
+| `/data/code/Auto-Print-Film/dev` | 开发、暂存、提交 | `test/main` | 本机 `/data/code/Auto-Print-Film/test` |
+| `/data/code/Auto-Print-Film/test` | 验收、发布 | `origin/main` | GitHub 的 `SleLaugh/Auto-Print-Film` |
 
-## 日常操作
+## 从修改到发布
 
-### 1. 在开发目录提交并送测
+1. **在 dev 选择本轮内容。** 在 VS Code 源代码管理的 `dev` 行，暂存需要送测的文件或选定行，写说明并提交。可以累计多个本地提交再送测。终端可用 `git add -p` 选择已跟踪文件的部分改动，用 `git add -- 文件路径` 加入新文件。
+2. **在 dev 点「同步更改」。** `dev` 的上游和默认推送目标都指向本机 `test`。终端等价的送测操作是进入 `dev` 执行 `git push`，也可以明确执行 `git push test main`。开发目录的 `origin` 仍指向 GitHub，显式执行 `git push origin main` 会绕过本地验收。
+3. **在 test 确认收件并验收。** 送测成功时，Git 自动更新 `test/main` 和测试目录中的文件，直接打开即可。整批已提交的内容一起到达，Git 历史保留原提交。VS Code 的「更改」显示工作区里尚未提交的修改，所以收件后此处通常为空。记录测试目录的提交号，再按本轮改动运行测试；并行病例使用不同的 `-o` 输出目录。验收期间可以继续在 `dev` 开发和提交，等本轮结束再送下一版。
+4. **通过后从 test 发布。** 在 `test` 确认工作区干净、提交号与验收记录一致，然后执行 `git push`。在 VS Code 点 `test` 的「同步更改」会先拉取、再推送。若看到 `↓`，先停下，在 `dev` 核对并整合 GitHub 上的新提交，再送测验收。若只想发布已测版本，用终端 `git push`；远端历史有分叉时，Git 会拒绝普通推送。
+
+## 在哪里看是否收到、本轮改了什么
+
+| 想确认什么 | 查看方式 |
+| --- | --- |
+| dev 还有几个提交等待送测 | 看 **dev** 行的 `↑`，相对本机 `test/main` 计数。 |
+| test 还有几个提交等待发布 | 看 **test** 行的 `↑`，相对最近获取的 GitHub `origin/main` 计数。例如 `0↓ 3↑` 表示待发布 3 个提交；文件数可能不同。 |
+| test 是否与 dev 是同一版 | 在父目录按下方命令查看两边的提交号。两者一致表示当前开发版本已送达。 |
+| 本轮收到了哪些文件、改了几行 | 在 `test` 比较**上次记录的送测提交**与当前 `HEAD`。上次已发布版本与上次送测版本可能不同。 |
 
 ```bash
-cd /data/code/Auto-Print-Film/dev
-git status --short
-git add -p
-git diff --cached
-git commit -m "说明这次修改"
-git push
+cd /data/code/Auto-Print-Film
+git -C dev log -1 --oneline
+git -C test log -1 --oneline
+git -C test status --short --branch
 ```
 
-`git add -p` 可以逐段选择已跟踪文件的改动。新文件用 `git add -- 文件路径` 加入。可以在本地积累多次提交，准备好后再执行一次 `git push`。送测成功后，测试目录的文件会自动更新到该提交。开发目录保留原有的 GitHub 地址，显式执行 `git push origin main` 会绕过送测。
-
-### 2. 在测试目录验收
-
-```bash
-cd /data/code/Auto-Print-Film/test
-git status --short
-git log -1 --oneline
-bash scripts/test.sh
-```
-
-以工作区干净时显示的提交号记录本轮验收版本。测试期间可以在开发目录继续修改和提交，等这一轮结束再送下一版。涉及影像输出时，用该测试目录的代码跑代表性病例，每个任务使用独立的 `-o` 目录。
-
-### 3. 根据结果修复或发布
-
-- **未通过**时，回开发目录修复，提交并重新送测，再从第 2 步验收。
-- **通过**时，在测试目录执行以下命令。确认工作区干净、提交号与本轮验收记录一致后，再执行最后一行。
+将下列命令中的 `上次送测提交号` 替换为实际提交号。`--stat` 按文件汇总增删，去掉该选项可逐行查看差异。
 
 ```bash
 cd /data/code/Auto-Print-Film/test
-git status --short
-git log -1 --oneline
-git push
+git log --oneline 上次送测提交号..HEAD
+git diff --stat 上次送测提交号 HEAD
 ```
 
-如果测试期间已收到新版，先对新版重新验收。若 GitHub 因远端有新提交而拒绝发布，在开发目录获取并整合远端改动，然后重新送测、验收。
+## 测试失败与回退
 
-### 4. 需要撤回已发布的普通提交时
+先记下 `test` 的故障提交号、上一次通过的提交号和失败现象，暂停发布。根据目的处理：
 
-在开发目录用 `git log --oneline` 找到要撤回的提交，执行 `git revert 提交号` 生成撤回提交，再按第 1 至 3 步送测、验收和发布。这样可以沿历史追溯原修改与撤回记录。
+| 情况 | 操作 |
+| --- | --- |
+| 临时复测旧版，需要保留当前故障现场 | 在 `test` 执行 `git worktree add --detach ../compare 上次通过的提交号`，在并列的临时目录 `compare` 复测。该目录需使用合适的测试环境和单独的输出目录。对比结束并保存好结果后，用 `git worktree remove ../compare` 移除临时目录。 |
+| 尚未发布，想修复问题或撤回一次普通提交 | 在 `dev` 修复并提交，或在干净的开发工作区执行 `git revert 故障提交号` 生成撤回提交，再用 `git push` 送测。即使错误提交后还有其他提交，也能指定要撤回的那一次；如有冲突，先核对后续修改。 |
+| 故障版本已经发布到 GitHub | 同样在 `dev` 修复或生成撤回提交，再送到 `test`。复测通过后从 `test` 发布。原提交和修复记录都保留在历史里。 |
 
-## 首次搭建或换机重建
+正式修复统一从 `dev` 发起，单独在 `test` 提交修复会导致两边历史分叉。遇到合并提交时，先确认父提交及要保留的变更，再决定撤回方式。需要协助时，可以说“test 的某提交测试失败，请撤回并重新送测，先别上传 GitHub”，或“帮我对比上次通过的版本，保留 test 现场”。
 
-以下命令适用于开发目录已检出 `main`、`origin` 已指向项目远端、测试目录和名为 `test` 的远端尚未创建的情况。已配置好的机器直接使用上面的日常操作。
+## 配置、认证与换机重建
+
+两个目录是独立的 Git 仓库，各自只用本地 `main`。以下命令用于新机器：假定 `dev` 已检出 `main`，`origin` 已指向项目 GitHub 仓库，测试目录和名为 `test` 的远端尚未创建。
 
 ```bash
 cd /data/code/Auto-Print-Film/dev
@@ -73,18 +71,30 @@ git -C "$test_repo" config receive.denyCurrentBranch updateInstead
 git -C "$test_repo" config branch.main.pushRemote origin
 git -C "$test_repo" config push.default current
 git remote add test "$test_repo"
+git fetch test main
+git branch --set-upstream-to=test/main main
 git config branch.main.pushRemote test
 git config push.default current
 ```
 
-`updateInstead` 允许送测时更新测试目录已检出的 `main` 和对应文件。如果测试目录有受跟踪文件被改动或已暂存，Git 会拒绝送入新提交。此时在测试目录运行 `git status` 和 `git diff`，先确认并保存需要保留的改动，恢复干净状态后再送测。
+`updateInstead` 让正在检出 `main` 的测试仓库接收推送时一并更新文件。如果送测被拒绝，先在 `test` 执行 `git status`，查看已暂存和未暂存的改动，保存需要保留的内容，恢复干净工作区后再送测。
 
-测试目录使用独立的 Python 环境。下面是本机 Python 3.11 的路径，换机时可替换为当地的 Python 3.10 或 3.11 解释器。
+GitHub CLI 的登录保存在当前系统用户下。本机在 `test` 的仓库级配置中指定 GitHub 凭据助手。换机后可以在 `test` 中按下面的步骤重新认证；`gh` 需已安装并在命令路径中。浏览器里的设备码使用当次登录生成的值。
 
 ```bash
 cd /data/code/Auto-Print-Film/test
-/opt/apf-python/cpython-3.11-linux-x86_64-gnu/bin/python -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt
+gh auth login --hostname github.com --git-protocol https --web
+git config --local credential.https://github.com.helper "!$(command -v gh) auth git-credential"
+git push --dry-run
 ```
 
-核对推送目标时，在两个目录分别执行 `git config --get branch.main.pushRemote`。开发目录应显示 `test`，测试目录应显示 `origin`。送测后，两边执行 `git rev-parse HEAD` 应得到相同的提交号。
+只核验 Git 路径时，在 `dev` 运行 `git push --dry-run` 核对本地目的地，在 `test` 运行同一命令核对 GitHub 目的地。预演不会更新目标分支；检验测试目录是否确实收到了源码，需要在一次实际本地送测后核对两边提交号。
+
+测试目录有独立的 Python 环境。本机解释器位于 `/opt/apf-python/cpython-3.11-linux-x86_64-gnu/bin/python`。换机时用 Python 3.10 或 3.11 在 `test` 下执行 `python -m venv .venv`，再用 `.venv/bin/python -m pip install -r requirements-dev.txt` 安装测试依赖。
+
+## 本轮决定与验证记录（2026-12-08）
+
+- 开始时试过开发分支配合 `main` 测试工作树，最终选定两个独立本地仓库。开发、送测和修复都可在本机完成，发布沿用现有 GitHub 仓库的 `main`，无需在 GitHub 创建仓库或发起合并。
+- 确定在 `dev` 选择文件或行并提交，在 `test` 接收完整提交并验收。讨论过的“在 test 把送测内容展开为未提交修改，再逐项选择并重新提交”方案已搁置。
+- 目录迁移后已实际验证本地送测，测试目录的 GitHub CLI 认证和 `git push --dry-run` 也已验证成功。路线验证只覆盖 Git 传递和认证，不代表某一业务版本已通过病例验收。
+- 本轮核对时，两边均已收到 `0d2a098 调整开发环境`，`test` 相对本地记录的 `origin/main` 领先 3 个提交。该数字是当时的快照，今后以对应仓库的实时状态为准。

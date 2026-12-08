@@ -10,16 +10,18 @@
 1. `MPR`
 2. `CPR`
 3. `椎间隙`
+4. `VRT`
 
 省略 `SliceType` 时默认 `MPR`。旧切法值和自动推导逻辑不再兼容。
 `SlicePlan.slice_type` 记录实际执行方式，底层 `geometry_type` 继续区分
-`plane_stack` 和 `curved_stack` 重采样协议。
+`plane_stack` 和 `curved_stack` 重采样协议。VRT 使用独立的 `VolumeRenderPlan` 和 `volume_render` 几何。
 
 ## 能力矩阵
 
-- `MPR`：当前已注册部位的横状位、矢状位和冠状位。
+- `MPR`：左右膝目前支持横状位，其余已启用部位支持三个状位。
 - `CPR`：颈椎、胸椎、腰椎、胸腰椎、全脊柱的冠状位和矢状位。
 - `椎间隙`：颈椎、腰椎横状位。
+- `VRT`：左右膝的横、冠、矢三状位。按请求张数均匀旋转一周，首图和转向由状位预设决定。
 
 “胸腰椎”整体范围为 C7–S1，“全脊柱”整体范围为 C2–S1；两者使用相同模型和切割步骤，
 均支持横状位、矢状位、冠状位 MPR 和冠、矢状位 CPR，
@@ -41,7 +43,7 @@
   `face_extension_mm`。有效质心不足或曲线无效时明确失败，
   不能把显式 CPR 请求静默降级成 MPR。
 
-定位阶段把 MPR 映射到 `whole_range.regions` 具名区域、CPR 映射到独立
+定位阶段把 MPR 和 VRT 映射到 `whole_range.regions` 具名区域、CPR 映射到独立
 `spine_range`、椎间隙映射到 `interspace.intervals`；这些值描述内部标签范围契约，
 不是新的外部切片方式。MPR 使用 `target_labels` 和上下边界，CPR 与椎间隙仍使用
 各自首尾标签。回正方向另从 `localization.pose` 获取，不由 `SliceType` 选择的区域反推。

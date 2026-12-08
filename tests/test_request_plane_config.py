@@ -61,11 +61,11 @@ class PlaneConfigRequestTest(unittest.TestCase):
         self.assertIs(config.slice_type, SliceType.MPR)
 
     def test_slice_type_enum_order_matches_external_protocol(self):
-        """模板界面按 MPR、CPR、椎间隙的稳定顺序展示。"""
+        """模板界面保留旧切法的稳定顺序，新切法追加在末尾。"""
 
         self.assertEqual(
             [slice_type.value for slice_type in SliceType],
-            ["MPR", "CPR", "椎间隙"],
+            ["MPR", "CPR", "椎间隙", "VRT"],
         )
 
     def test_plane_config_parses_explicit_cpr_slice_type(self):

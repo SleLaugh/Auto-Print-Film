@@ -5,7 +5,7 @@
 切片规划实现：正式主链中为第六阶段。
 
 本阶段负责回答“要切哪些图”。它会根据第四阶段定位结果、第五阶段解剖几何、部位、
-切割方式和状位配置生成 SlicePlan[]，并把每一张待切图的中心点和方向提前展开好。
+切割方式和状位配置生成切片计划或 VRT 相机计划。前者展开每张切片，后者固定中心、视野和角度序列。
 重建阶段只负责执行这些计划，不再重新决定切片数量和切片位置。
 """
 
@@ -26,7 +26,7 @@ from src.utils import DebugLog, is_debug_file_enabled
 
 
 class PlanningStage(BaseStage):
-    """把定位和解剖几何展开成可直接重建的 SlicePlan。"""
+    """把定位与解剖几何转换为切片或 VRT 重建计划。"""
 
     def __init__(self, config: Dict[str, Any] = None):
         """初始化切片规划组件及其调试输出配置。"""
@@ -66,8 +66,7 @@ class PlanningStage(BaseStage):
         DebugLog(f"  定位坐标数量: {len(coords)}")
         DebugLog("=" * 60)
 
-        # 规划阶段内部拆成 planner + expander。planner 负责找区间和路径；
-        # expander 已在 planner 内部调用，把路径展开成每张图的 slices[]。
+        # 切片规划器展开 slices；VRT 规划器直接提供整圈相机和角度。
         DebugLog("  [1] select_planner: 选择切割部位/切法 planner...")
         grouped_configs: Dict[str, list[Any]] = {}
         for plane_config in request.plane_configs:
@@ -77,7 +76,7 @@ class PlanningStage(BaseStage):
             ).append(plane_config)
 
         DebugLog("  [2] build_plans: 生成并展开切片计划...")
-        all_plans = []
+        plans = []
         all_warnings = []
         planner_names = []
         for slice_type, plane_configs in grouped_configs.items():
@@ -96,13 +95,15 @@ class PlanningStage(BaseStage):
                 f"warnings={len(partial_result.warnings)}, "
                 f"耗时={time.perf_counter() - planner_start:.3f}s"
             )
-            all_plans.extend(partial_result.plans)
+            for plan in partial_result.plans:
+                if plan.output_plane and plan.output_plane != plan.plane:
+                    plan.plan_id = f"{plan.plan_id}_{plan.config_id}"
+                plans.append(plan.to_dict())
             all_warnings.extend(partial_result.warnings)
-        for plan in all_plans:
-            if plan.output_plane and plan.output_plane != plan.plane:
-                plan.plan_id = f"{plan.plan_id}_{plan.config_id}"
         planner_name = "+".join(planner_names)
-        plans = [plan.to_dict() for plan in all_plans]
+        if "VRT" in grouped_configs:
+            config_order = {item.config_id: i for i, item in enumerate(request.plane_configs)}
+            plans.sort(key=lambda p: config_order[p["config_id"]])
         diagnostics = self._build_plan_diagnostics(plans)
 
         metadata_path = ""
@@ -134,6 +135,9 @@ class PlanningStage(BaseStage):
 
         DebugLog(f"    切片计划数量: {len(plans)}")
         for diagnostic in diagnostics:
+            if "angles_deg" in diagnostic:
+                DebugLog(f"    {diagnostic['plan_id']}: VRT {diagnostic['view_count']} 个视角")
+                continue
             DebugLog(
                 "    "
                 f"{diagnostic['plan_id']}: "
@@ -202,6 +206,12 @@ class PlanningStage(BaseStage):
 
         diagnostics = []
         for plan in plans:
+            if plan.get("geometry_type") == "volume_render":
+                diagnostics.append({
+                    "plan_id": plan["plan_id"], "plane": plan["plane"],
+                    "view_count": len(plan["angles_deg"]), "angles_deg": plan["angles_deg"],
+                })
+                continue
             range_start = plan.get("range_start", {})
             range_end = plan.get("range_end", {})
             slice_spacing = float(plan.get("slice_spacing", 0.0))

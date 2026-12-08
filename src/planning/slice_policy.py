@@ -6,6 +6,7 @@ from src.models.enums import SliceType
 
 
 _LOCALIZATION_PROFILES = {
+    SliceType.VRT.value: "whole_range",
     SliceType.MPR.value: "whole_range",
     SliceType.CPR.value: "spine_range",
     SliceType.椎间隙.value: "interspace",

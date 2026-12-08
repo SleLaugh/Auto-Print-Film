@@ -14,6 +14,7 @@ from .enums import (
     StudyTypeEnum,
     PlaneTypeEnum,
     SliceType,
+    VRTRenderMode,
 )
 from .window import (
     WindowPreset,
@@ -95,11 +96,13 @@ class PlaneConfig:
     fill_percent: Optional[float] = None
     # 切片方式由调用方显式选择；普通直线重建默认使用 MPR。
     slice_type: SliceType = SliceType.MPR
-    # 每个实际切割计划的切片数量；椎间隙会对每个间隙分别应用该数量。
+    # 切片数量对每个计划生效；VRT 表示整圈视角数，定位图另计。
     slice_image_count: Optional[int] = None
-    # 以下字段只在第六阶段内部使用，不属于外部请求协议。
+    # config_id 和 output_plane 在第六阶段分配，用于区分同状位的多组输出。
     config_id: str = field(default="", repr=False, compare=False)
     output_plane: str = field(default="", repr=False, compare=False)
+    # VRT 的外部渲染方式，追加为可选字段以兼容既有位置参数。
+    render_mode: Optional[VRTRenderMode] = None
     requested_slice_thickness: Optional[float] = field(
         default=None,
         init=False,
@@ -122,6 +125,11 @@ class PlaneConfig:
     def __post_init__(self) -> None:
         """代码内直接构造配置时，也把三个采样参数的 0 规范化为未配置。"""
 
+        if self.render_mode is not None:
+            try:
+                self.render_mode = VRTRenderMode(self.render_mode)
+            except ValueError as exc:
+                raise ValueError(f"未知的 VRT RenderMode：{self.render_mode}") from exc
         self.requested_slice_thickness = self.slice_thickness
         self.requested_slice_spacing = self.slice_spacing
         self.requested_slice_image_count = self.slice_image_count
@@ -156,6 +164,7 @@ class PlaneConfig:
             raise ValueError("line_extent_mode 已移除，请使用 FillPercent；省略时不缩放，平面成片仍裁上下空白")
         return cls(
             plane=PlaneTypeEnum(data['Plane']),
+            render_mode=data.get('RenderMode'),
             slice_thickness=_parse_optional_positive_float(
                 thickness,
                 "层厚",
@@ -185,6 +194,8 @@ class PlaneConfig:
             'WindowPresets': list(self.window_presets),
             'SliceType': self.slice_type.value,
         }
+        if self.render_mode is not None:
+            data['RenderMode'] = self.render_mode.value
         if self.slice_thickness is not None:
             data['SliceThickness'] = self.slice_thickness
         if self.slice_spacing is not None:
@@ -336,7 +347,7 @@ class Request:
         校验请求参数是否足够执行流水线。
 
         这里先做结构层校验：路径不能为空，每项状位配置必须提供至少一个有效
-        采样参数，并配置至少一个窗位。真实路径是否存在仍由各阶段读取时处理。
+        采样参数和窗位；VRT 单独校验视角数量与渲染方式。
         """
         if not self.dicom_dir:
             return False, "dicom_dir 不能为空"
@@ -364,6 +375,20 @@ class Request:
             except ValueError as exc:
                 return False, str(exc)
             plane_value = plane_config.plane.value
+            if plane_config.slice_type == SliceType.VRT:
+                count = plane_config.slice_image_count
+                if type(count) is not int or count <= 0:
+                    return False, f"{plane_value} VRT 的 SliceImageCount 必须是正整数"
+                try:
+                    VRTRenderMode.require_available(plane_config.render_mode)
+                except ValueError as exc:
+                    return False, str(exc)
+                if (plane_config.slice_thickness is not None or plane_config.slice_spacing is not None
+                        or plane_config.fill_percent or plane_config.window_presets):
+                    return False, "VRT 请只提供视角数量和渲染方式，移除层厚、层间距、窗位及取景比例"
+                continue
+            if plane_config.render_mode is not None:
+                return False, "RenderMode 仅适用于 VRT"
             sampling_values = (
                 plane_config.slice_thickness,
                 plane_config.slice_spacing,

@@ -7,6 +7,7 @@
 - 开发或修复前先确认仓库和分支。工作区有并列的 `dev/` 和 `test/` 时，一律进入 `dev/` 开发仓库。用 `git rev-parse --show-toplevel`、`git status --short --branch` 和 `git branch -a` 核对位置、未提交改动及分支。
 - 在开发仓库中优先使用名为 `dev` 的分支。如果仅项目远端有同名分支，检出跟踪它的本地 `dev` 再开发。没有 `dev` 且只有一个本地分支时，直接使用该分支。本机当前是 `dev/` 仓库的 `main`，`origin/codex/dev` 与 `origin/dev` 是不同分支。
 - `test` 分支和 `test/` 验收仓库均禁止直接开发。若没有 `dev` 且有多个本地分支，或唯一分支是 `test`，先确认开发目标。切换分支时保留已有工作区改动。
+- 每次 Git 提交都必须由用户明确要求。用户未要求提交时，开发、文档修改或验证完成后均保留未提交状态。技能或实施计划中列出的提交步骤也遵守此规则。
 - 日常修改、暂存和提交都在开发仓库完成。本机从 `dev/` 执行默认 `git push` 会更新 `test/`。仅在用户要求送测、验收或发布时，按[本地送测与发布指南](docs/local-git-workflow.md)执行对应步骤。
 
 ## 每次接到需求时
@@ -19,6 +20,7 @@
 | 修改内容 | 优先阅读 |
 | --- | --- |
 | 空间校正、标签定位、解剖几何 | [定位模块](docs/superpowers/modules/localization/README.md) |
+| 四肢试点、VRT 相机和渲染方案 | [四肢与 VRT 设计](docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md)、[渲染枚举与现场示例](docs/superpowers/modules/viewer/VRT渲染方案/README.md) |
 | 切法选择、椎间隙 | [切割模块](docs/superpowers/modules/cutting/README.md) |
 | 层厚、层间距、数量、范围覆盖 | [切片模块](docs/superpowers/modules/slicing/README.md) |
 | MPR/CPR 规划、采样和取景 | [重建模块](docs/superpowers/modules/reconstruction/README.md) |
@@ -49,6 +51,8 @@
 
 源码开发和 CI 使用 Python 3.10 或 3.11。以下命令从项目根目录运行。在项目 `.venv` 中安装 `requirements-dev.txt`，再按改动选择验证。
 
+- 本机测试数据位于 `/data/Projet_Data/测试数据`，按上肢、下肢、椎、腹部分类，病例目录名称标明部位及侧别等信息。需要真实病例验证时按任务选择并核对对应数据。
+
 - 修改部位配置后，用项目 Python 执行 `python -m json.tool src/config/slice_part_config.json` 和 `python -c "from src.config import load_slice_part_config; load_slice_part_config()"`，分别检查 JSON 语法和业务规则。相关回归可运行 `bash scripts/test.sh tests/test_config_loader.py tests/test_segmentation_model_matching.py`。
 - 修改业务行为时补齐对应回归。Linux/macOS 用 `bash scripts/test.sh`，Windows 用 `.\scripts\test.ps1`，均可追加 pytest 文件或用例参数。检查文档与实现的一致性可运行 `bash scripts/test.sh tests/test_documentation_consistency.py`。
 - 核对批量病例参数时先用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。预演要求脚本清单中的输入目录存在；缺目录会跳过对应命令，并以 1 退出。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
@@ -67,4 +71,4 @@ python -m pytest -q
 - 新增或修改的文档正文使用中文，技术名词、标识符、路径、命令和 DICOM tag 保持原样。重要方法要交代职责、输入、输出和边界条件。医学语义、方向向量与物理坐标、层厚与层间距、标签映射、异常保护和阶段交接用中文注释说明。
 - 请求字段、阶段输入输出、缓存、配置或可观察结果有变化时，同轮更新对应的当前设计和目录 README，并逐项核对代码、测试与文档。索引只写阅读顺序和规则摘要。
 - 在 `docs/superpowers/` 下，跨阶段设计放 `architecture/`，模块设计放相应的 `modules/<模块>/`，图片随设计存放。设计用 `YYYY-MM-DD-中文主题设计.md`，计划用 `YYYY-MM-DD-中文主题.md`。
-- 当前计划放 `plans/`，完成后在同一轮提交中移入 `archive/plans/`。一次性审阅放 `archive/reviews/`，被替代的设计放 `archive/specs_old/` 并在文件顶部链接替代设计。`specs/` 仅保留旧路径索引。
+- 当前计划放 `plans/`，完成后在同一轮工作中移入 `archive/plans/`。一次性审阅放 `archive/reviews/`，被替代的设计放 `archive/specs_old/` 并在文件顶部链接替代设计。`specs/` 仅保留旧路径索引。

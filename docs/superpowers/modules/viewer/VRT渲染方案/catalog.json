@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 3,
+  "selectionKey": "value",
+  "valuePolicy": "value 与 label、RenderMode 枚举值和示例 PNG 主名相同。所有部位共用此目录。",
+  "modes": [
+    {
+      "value": "骨骼灰度",
+      "label": "骨骼灰度",
+      "category": "组织体渲染",
+      "exampleImage": "images/骨骼灰度.png",
+      "imageType": "项目实图",
+      "availableInCurrentPipeline": true
+    },
+    {
+      "value": "骨骼半透明",
+      "label": "骨骼半透明",
+      "category": "组织体渲染",
+      "exampleImage": "images/骨骼半透明.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "高密度骨强调",
+      "label": "高密度骨强调",
+      "category": "组织体渲染",
+      "exampleImage": "images/高密度骨强调.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "骨与软组织叠加",
+      "label": "骨与软组织叠加",
+      "category": "组织体渲染",
+      "exampleImage": "images/骨与软组织叠加.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "体表轮廓",
+      "label": "体表轮廓",
+      "category": "组织体渲染",
+      "exampleImage": "images/体表轮廓.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "多结构分色",
+      "label": "多结构分色",
+      "category": "分割结构显示",
+      "exampleImage": "images/多结构分色.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false,
+      "requiresSegmentation": true
+    },
+    {
+      "value": "剖切体渲染",
+      "label": "剖切体渲染",
+      "category": "裁切体渲染",
+      "exampleImage": "images/剖切体渲染.png",
+      "imageType": "病例示例",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "最大密度投影",
+      "label": "最大密度投影",
+      "category": "密度投影",
+      "exampleImage": "images/最大密度投影.png",
+      "imageType": "病例示例",
+      "abbreviation": "MIP",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "平均密度投影",
+      "label": "平均密度投影",
+      "category": "密度投影",
+      "exampleImage": "images/平均密度投影.png",
+      "imageType": "病例示例",
+      "abbreviation": "AIP",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "最小密度投影",
+      "label": "最小密度投影",
+      "category": "密度投影",
+      "exampleImage": "images/最小密度投影.png",
+      "imageType": "病例示例",
+      "abbreviation": "MinIP",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "阈值表面显示",
+      "label": "阈值表面显示",
+      "category": "表面与光照渲染",
+      "exampleImage": "images/阈值表面显示.png",
+      "imageType": "病例示例",
+      "abbreviation": "SSD",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "电影级体渲染",
+      "label": "电影级体渲染",
+      "category": "表面与光照渲染",
+      "exampleImage": "images/电影级体渲染.png",
+      "imageType": "原理图解",
+      "abbreviation": "Cinematic VRT",
+      "availableInCurrentPipeline": false
+    },
+    {
+      "value": "去骨血管显示",
+      "label": "去骨血管显示",
+      "category": "专用数据显示",
+      "exampleImage": "images/去骨血管显示.png",
+      "imageType": "原理图解",
+      "availableInCurrentPipeline": false,
+      "requiresData": "适合去骨处理的增强血管数据"
+    },
+    {
+      "value": "尿酸盐着色",
+      "label": "尿酸盐着色",
+      "category": "专用数据显示",
+      "exampleImage": "images/尿酸盐着色.png",
+      "imageType": "原理图解",
+      "availableInCurrentPipeline": false,
+      "requiresData": "双能 CT 尿酸盐材料分解结果"
+    }
+  ],
+  "parameters": [
+    {
+      "value": "骨骼色调",
+      "label": "骨骼色调",
+      "category": "可调显示参数",
+      "exampleImage": "images/骨骼色调.png",
+      "imageType": "同例对照",
+      "options": [
+        "灰度",
+        "暖色"
+      ],
+      "applicableModes": [
+        "骨骼灰度"
+      ]
+    },
+    {
+      "value": "体渲染范围",
+      "label": "体渲染范围",
+      "category": "可调显示参数",
+      "exampleImage": "images/体渲染范围.png",
+      "imageType": "同例对照",
+      "abbreviation": "VRT",
+      "options": [
+        "全厚",
+        "薄层"
+      ],
+      "applicableModes": [
+        "骨骼灰度",
+        "骨骼半透明",
+        "高密度骨强调",
+        "骨与软组织叠加",
+        "体表轮廓",
+        "剖切体渲染"
+      ]
+    },
+    {
+      "value": "最大密度投影范围",
+      "label": "最大密度投影范围",
+      "category": "可调显示参数",
+      "exampleImage": "images/最大密度投影范围.png",
+      "imageType": "同例对照",
+      "abbreviation": "MIP",
+      "options": [
+        "全厚",
+        "薄层"
+      ],
+      "applicableModes": [
+        "最大密度投影"
+      ]
+    },
+    {
+      "value": "定向阴影",
+      "label": "定向阴影",
+      "category": "可调显示参数",
+      "exampleImage": "images/定向阴影.png",
+      "imageType": "同例对照",
+      "options": [
+        "关闭",
+        "开启"
+      ],
+      "applicableModes": [
+        "骨骼灰度"
+      ]
+    }
+  ],
+  "recordExample": {
+    "SlicePart": "右膝关节",
+    "SliceType": "VRT",
+    "RenderMode": "骨骼灰度"
+  },
+  "integrationNote": "Web 可展示全部方案，提交渲染任务时仅选择 availableInCurrentPipeline 为 true 的方式。parameters 是另列的调节参数示例。"
+}

@@ -360,7 +360,7 @@ nnUNet_results/
 六个 `face_extension_mm` 字段仍必须显式填写，不外扩填 `0`。
 本次直接调整现有格式，`schema_version` 保持 `1`；旧 `whole_range.start_label/end_label`
 配置不再接受，部署时程序与配置须一起更新。现已在此框架上接入模型 701 的上腹部、下腹部、全腹部，
-四肢算法尚未接入。腹部区域的 `transverse_source=body` 使用选定头脚范围内的 CT 体表
+左右膝关节另已接入 947 的选侧、回正和清理。腹部区域的 `transverse_source=body` 使用选定头脚范围内的 CT 体表
 确定左右、前后覆盖；省略该字段仍使用原有 `labels` 行为。
 配置迁移、阶段交接及扩展边界见[回正与区域配置分离设计](docs/superpowers/architecture/2026-11-18-回正与区域配置分离设计.md)；
 此前八部位迁移的图像对比和性能数据见[框架迁移验证记录](docs/superpowers/archive/reviews/2026-11-18-回正与区域框架迁移验证记录.md)；
@@ -438,10 +438,10 @@ python main.py -i /path/to/dicom_dir -o /path/to/output_dir --scan_thickness 3.0
 命令行可识别的 `--slice_part` 值：
 
 ```text
-颅脑, 颈椎, 胸椎, 腰椎, 胸腰椎, 全脊柱, 肺部, 骶骨, 髋骨, 上腹部, 下腹部, 全腹部
+颅脑, 颈椎, 胸椎, 腰椎, 胸腰椎, 全脊柱, 左膝关节, 右膝关节, 肺部, 骶骨, 髋骨, 上腹部, 下腹部, 全腹部
 ```
 
-当前已启用：颅脑、颈椎、胸椎、腰椎、胸腰椎、全脊柱、肺部、髋骨、上腹部、下腹部、全腹部；
+当前已启用：颅脑、颈椎、胸椎、腰椎、胸腰椎、全脊柱、左膝关节、右膝关节、肺部、髋骨、上腹部、下腹部、全腹部；
 骶骨目前保留协议值但由预检拒绝。
 
 查看命令帮助：
@@ -700,12 +700,27 @@ GDCM写盘后设置 `RescaleSlope=窗宽/65535`、`RescaleIntercept=窗位-窗�
 当前正式注册 CT 的横状位、矢状位和冠状位重建能力：
 
 - 颈椎、胸椎、腰椎、胸腰椎、全脊柱、肺部、颅脑、髋骨、上腹部、下腹部、全腹部三状位均支持基础 `MPR`；
-- 每项 `plane_configs` 通过 `SliceType` 显式选择 `MPR`、`CPR` 或 `椎间隙`，
+- 每项 `plane_configs` 通过 `SliceType` 显式选择 `MPR`、`CPR`、`椎间隙` 或 `VRT`，
   未传时默认 `MPR`，系统不再按部位和状位自动改变切法；
 - 颈椎、腰椎横状位额外支持 `椎间隙`；当前颈椎配置只生成 `C2_C3` 至
   `C6_C7`，不生成包含环椎 C1 的 `C1_C2`；
 - 颈椎、胸椎、腰椎、胸腰椎、全脊柱的冠状位、矢状位额外支持 `CPR`；
 - 不支持的部位、状位和 `SliceType` 组合会在清理输出目录前由预检拒绝。
+
+膝关节 CT 试点使用 `--slice_part 左膝关节` 或 `右膝关节`，两个部位共用 947 模型。为已有部位启用 VRT 或注册新部位的步骤见[配置接入说明](src/config/README.md#给部位启用-vrt)。
+
+VRT 暂定 14 种渲染方式，名称、服务端选型值、请求枚举和示例文件主名统一使用中文，各部位共用。当前可执行「骨骼灰度」，其余方式可查看示例并记录选型。请求只接受清单中的中文枚举值，报告和输出目录使用同名中文。[渲染方式与示例图](docs/superpowers/modules/viewer/VRT渲染方案/README.md) · [Web 清单](docs/superpowers/modules/viewer/VRT渲染方案/catalog.json)
+
+例如，同次生成横状位骨窗和一圈 12 张 VRT 视图可传入：
+
+```json
+[
+  {"Plane":"横状位","SliceType":"MPR","SliceThickness":1,"WindowPresets":["骨窗"]},
+  {"Plane":"横状位","SliceType":"VRT","SliceImageCount":12,"RenderMode":"骨骼灰度"}
+]
+```
+
+本例的横状位 VRT 从目标前方观察，随后绕回正后的头脚轴每次转 30°。左右膝还支持冠状位和矢状位 VRT，分别绕后向和左向轴从头侧起拍。三个状位共用同侧膝关节解剖标志点。定位图单列。两组输出共用同侧清理后的 CT 和解剖坐标。详见[膝关节试点设计](docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md)。
 
 原独立切割部位 `脊柱` 更名为 `胸腰椎`：`SlicePart=胸腰椎` 使用 `C7`–`S1`
 整体范围，包含 C7、T1–T12、L1–L5、S1，共 19 个椎体。新增 `SlicePart=全脊柱`
@@ -822,7 +837,7 @@ Localizer 保留固定参考点、方向和首末像素物理范围；粗网格�
 时仍会原子写入该文件，`Success=false`、`Message` 为错误信息、`PlaneList` 为空。
 每个成功状位配置保留调用方原始传入的 `SliceThickness`、`SliceSpacing`、
 `SliceImageCount`，包括用来表示未配置的 `0`。实际输出按目录顺序组织为
-`WindowPresetList -> RegionList`；每个重建区域使用唯一的 `Region`，并返回实际层厚、
+`WindowPresetList -> RegionList`；VRT 区域返回相机中心、方向、视野、角度序列及定位图路径。普通切片区域使用唯一的 `Region`，并返回实际层厚、
 实际层间距、实际数量和路径。普通 MPR/CPR 的区域标识为 `default`，椎间隙统一使用
 `C2_C3`、`L1_L2` 等下划线标识。
 `ActualSliceThickness`、`ActualSliceSpacing` 以数值类型保留两位小数；请求值、内部

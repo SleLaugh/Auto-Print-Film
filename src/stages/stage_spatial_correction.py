@@ -6,6 +6,8 @@ from typing import Any, Dict
 import SimpleITK as sitk
 import numpy as np
 
+from src.anatomy.knee import select_knee
+from src.anatomy.knee_preparation import clean_knee_ct
 from src.anatomy.spine_pose import SpineLabelSymmetryCache
 from src.core.context import ProcessingContext
 from src.core.resources import resource_operation
@@ -193,6 +195,25 @@ class SpatialCorrectionStage(LocalizationOperations):
             )
             if sequence_diagnostic is not None:
                 details["status"] = sequence_diagnostic.get("status")
+        working_raw_path = raw_path
+        knee_cleaning = None
+        if resolved_pose_config["method"] == "knee":
+            with resource_operation("spatial_correction", "prepare_selected_knee"):
+                # 原始分割仍供左右两次请求复用；选侧结果和清理 CT 只写入本次输出目录。
+                seg_array = select_knee(seg_array, image, label_map, request.slice_part.value)
+                selected = sitk.GetImageFromArray(seg_array)
+                selected.CopyInformation(image)
+                cleaned, knee_cleaning = clean_knee_ct(
+                    sitk.ReadImage(str(raw_path)), selected, image, label_map,
+                )
+                image = selected
+                directory = Path(request.output_dir) / "nifti"
+                directory.mkdir(parents=True, exist_ok=True)
+                working_seg_path = str(directory / "seg_knee_selected.nii.gz")
+                working_raw_path = str(directory / "raw_knee_cleaned.nii.gz")
+                sitk.WriteImage(selected, working_seg_path)
+                sitk.WriteImage(cleaned, working_raw_path)
+                del cleaned
         with resource_operation(
             "spatial_correction", "index_labels", label_count=len(label_targets),
         ):
@@ -239,7 +260,7 @@ class SpatialCorrectionStage(LocalizationOperations):
             "spatial_correction", "write_xy_candidate", status=candidate["correction_status"],
         ):
             correction_result = self._write_xy_correction_candidate_images(
-                raw_path=str(raw_path),
+                raw_path=str(working_raw_path),
                 seg_path=working_seg_path,
                 output_dir=Path(request.output_dir) / "nifti",
                 candidate=candidate,
@@ -342,6 +363,8 @@ class SpatialCorrectionStage(LocalizationOperations):
             "is_skewed": correction_result["correction_applied"],
             "skew_params": correction_result["correction_params"],
         }
+        if knee_cleaning is not None:
+            payload["knee_cleaning"] = knee_cleaning
         if sequence_diagnostic is not None:
             payload["spine_label_sequence"] = sequence_diagnostic
         context.set_stage_result(SpatialCorrectionStageResult(payload=payload))

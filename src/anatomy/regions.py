@@ -297,4 +297,6 @@ def resolve_anatomical_regions(
             "bounds_config": boundaries,
             "constrained": not unchanged,
         }
+        if "vrt_center" in region:
+            results[name]["vrt_center"] = region["vrt_center"]
     return results

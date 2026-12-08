@@ -50,6 +50,7 @@ from .enums import (
     SlicePartEnum,
     StudyTypeEnum,
     SliceType,
+    VRTRenderMode,
     PlaneTypeEnum,
     ProcessingStatusEnum
 )
@@ -80,6 +81,7 @@ __all__ = [
     'SlicePartEnum',
     'StudyTypeEnum',
     'SliceType',
+    'VRTRenderMode',
     'PlaneTypeEnum',
     'ProcessingStatusEnum',
     'StageResult',

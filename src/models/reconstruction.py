@@ -10,9 +10,11 @@
 其余肺/髋100按紧致人体边界校正中心。
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from copy import deepcopy
 from typing import Any, Dict, List
+
+import numpy as np
 
 
 @dataclass
@@ -195,3 +197,37 @@ class SlicePlan:
             data["sampling_details"] = dict(self.sampling_details)
         data["slice_image_count"] = len(self.slices)
         return data
+
+
+def uniform_vrt_angles(values) -> bool:
+    """角度以有向轴的右手规则计量，允许整组按正向或反向均匀旋转。"""
+    angles = np.asarray(values, dtype=float)
+    if angles.ndim != 1 or not angles.size:
+        return False
+    step = 360.0 / angles.size
+    if angles.size > 1 and angles[1] < 0:
+        step = -step
+    return np.allclose(angles, np.arange(angles.size) * step, atol=1e-8, rtol=0)
+
+
+@dataclass
+class VolumeRenderPlan:
+    """第六阶段的体渲染计划。每个视角共用同一中心、旋转轴与物理视野。"""
+
+    plan_id: str
+    config_id: str
+    slice_part: str
+    plane: str
+    output_plane: str
+    render_mode: str
+    center_lps: list[float]
+    axis_lps: list[float]
+    initial_direction_lps: list[float]
+    field_mm: float
+    angles_deg: list[float]
+    slice_type: str = "VRT"
+    geometry_type: str = "volume_render"
+    group_name: str = "whole_range"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)

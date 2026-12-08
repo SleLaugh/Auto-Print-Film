@@ -10,9 +10,9 @@ from src.runtime import config_path
 
 
 _PLANES = {"横状位", "冠状位", "矢状位"}
-_SLICE_TYPES = {"MPR", "CPR", "椎间隙"}
+_SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
 _REGION_TYPES = {"whole_range", "spine_range", "interspace"}
-_POSE_METHODS = {"brain", "lung", "hip", "spine"}
+_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee"}
 _FACE_EXTENSION_FIELDS = (
     "top_mm",
     "bottom_mm",
@@ -274,7 +274,7 @@ def _validate_pose(
         raise ValueError(f"{prefix} 必须是对象")
     method = pose.get("method")
     if not isinstance(method, str) or method not in _POSE_METHODS:
-        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine")
+        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee")
     allowed_fields = {"method", "roles"} if method == "hip" else {"method", "labels"}
     if method == "spine":
         allowed_fields.update({"roles", "fit_excluded_labels"})
@@ -350,8 +350,10 @@ def _validate_region(
     prefix = f"{slice_part}.{region_name}"
     if region_type == "whole_range":
         _reject_unknown_fields(
-            region, {"type", "target_labels", "bounds", "transverse_source"}, prefix,
+            region, {"type", "target_labels", "bounds", "transverse_source", "vrt_center"}, prefix,
         )
+        if region.get("vrt_center", "region_midpoint") not in ("region_midpoint", "frame_origin"):
+            raise ValueError(f"{prefix}.vrt_center 仅支持 region_midpoint/frame_origin")
         transverse_source = region.get("transverse_source", "labels")
         if not isinstance(transverse_source, str) or transverse_source not in {"labels", "body"}:
             raise ValueError(f"{prefix}.transverse_source 仅支持 labels/body")
@@ -430,6 +432,13 @@ def _validate_slice_rule(
         raise ValueError(f"{prefix} 包含未知切法")
     if not isinstance(rule, Mapping):
         raise ValueError(f"{prefix} 切法规则必须是对象")
+    if slice_type == "VRT":
+        _reject_unknown_fields(rule, {"regions"}, prefix)
+        names = rule.get("regions")
+        if (not isinstance(names, list) or len(names) != 1 or not isinstance(names[0], str)
+                or regions.get(names[0], {}).get("type") != "whole_range"):
+            raise ValueError(f"{prefix} 需要一个已定义的 whole_range 区域")
+        return
     _reject_unknown_fields(
         rule,
         {

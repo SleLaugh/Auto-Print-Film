@@ -14,6 +14,7 @@ import subprocess
 import sys
 import uuid
 
+from src.models.enums import SliceType
 from src.runtime import external_process_environment, resolve_application_path
 from src.utils import RunLog
 from .cache_workspace import cache_workspace, cleanup_cache_workspaces
@@ -187,17 +188,22 @@ class SeriesReuseSession:
                 **({"input_orientation": model["input_orientation"]} if "input_orientation" in model else {}),
             },
         })
-        planes = []
-        for plane in request.plane_configs:
-            item = plane.to_dict()
-            item.pop("WindowPresets", None)
-            planes.append(item)
-        self.processing_key = _digest({
-            "segmentation_key": self.segmentation_key,
-            "slice_part": request.slice_part.value, "study_type": request.study_type.value,
-            "scan_thickness": request.scan_thickness, "planes": planes,
-            "slice_part_config": config.slice_part_config,
-        })
+        # VRT 没有可回放的 HU 切片。混合请求各配置共同重算，但可独立复用分割。
+        self.segmentation_only = any(plane.slice_type == SliceType.VRT for plane in request.plane_configs)
+        if self.segmentation_only:
+            self.processing_key = _digest({"segmentation_only": self.segmentation_key})
+        else:
+            planes = []
+            for plane in request.plane_configs:
+                item = plane.to_dict()
+                item.pop("WindowPresets", None)
+                planes.append(item)
+            self.processing_key = _digest({
+                "segmentation_key": self.segmentation_key,
+                "slice_part": request.slice_part.value, "study_type": request.study_type.value,
+                "scan_thickness": request.scan_thickness, "planes": planes,
+                "slice_part_config": config.slice_part_config,
+            })
         self.volume_root = Path("series_reuse") / "v1" / self.identity["digest"]
         work_root = self.root / "series_reuse" / ".work"
         cleanup_cache_workspaces(work_root, "reuse-")
@@ -308,12 +314,13 @@ class SeriesReuseSession:
                               if entry.parent.parent != exact)
         # Prefer full reuse across all series before considering segmentation only.
         candidates.sort(key=lambda item: not item[1])
-        for marker, full in candidates:
+        for marker, exact_match in candidates:
             entry = marker.parent
             try:
                 ready = self._read_entry(entry)
-                if ready is None or (full and ready["processing_key"] != self.processing_key):
+                if ready is None or (exact_match and ready["processing_key"] != self.processing_key):
                     continue
+                full = exact_match and not self.segmentation_only and ready.get("scope", "full") == "full"
                 self._copy_entry(entry, ready, full=full)
                 self.snapshot = json.loads((self.cache_dir / "context.json").read_text("utf-8"))
                 self._validate_snapshot(self.snapshot, full=full)
@@ -325,7 +332,7 @@ class SeriesReuseSession:
                 self._materialize_segmentation()
                 self.hit = full
                 self.segmentation_hit = True
-                if full and entry.is_relative_to(self.root):
+                if (full or self.segmentation_only and exact_match) and entry.is_relative_to(self.root):
                     self._local_entry = entry
                 RunLog(f"[同图缓存] 命中{'完整切割' if full else '分割'}缓存，已复制独立快照")
                 return
@@ -414,6 +421,12 @@ class SeriesReuseSession:
         file_map = {}
         capture_prefix = f"files/{uuid.uuid4().hex}"
         segmentation = Path(context.get_result("segmentation")["seg_path"]).resolve()
+        # 新产生的仅分割快照从可变本地缓存复制，发布前后均需核对其来源与文件代次。
+        local_generations = None
+        if self.segmentation_only and not self.segmentation_hit:
+            local_generations = self._segmentation_generations(segmentation.parent)
+            if not self.local_segmentation_valid(segmentation.parent):
+                raise ValueError("分割来源或代次已改变，不发布快照")
         segmentation_root = self.cache_dir / "segmentation"
         segmentation_root.mkdir(exist_ok=True)
         for child in sorted(segmentation.parent.iterdir()):
@@ -422,6 +435,12 @@ class SeriesReuseSession:
                 if child.resolve() != destination.resolve():
                     shutil.copyfile(child, destination)
                 file_map[str(child.resolve())] = _FILE + "segmentation/" + child.name
+
+        if local_generations is not None and (
+            local_generations != self._segmentation_generations(segmentation.parent)
+            or not self.local_segmentation_valid(segmentation.parent)
+        ):
+            raise ValueError("复制期间分割来源或代次改变，不发布快照")
 
         def encode(value):
             if isinstance(value, dict):
@@ -455,8 +474,9 @@ class SeriesReuseSession:
         # already portable snapshot, avoiding file aliasing while copying onto itself.
         if self.hit:
             return
-        payload = {"results": {stage: encode(context.get_result(stage)) for stage in STAGES}}
-        self._validate_snapshot(payload, full=True)
+        captured_stages = ("segmentation",) if self.segmentation_only else STAGES
+        payload = {"results": {stage: encode(context.get_result(stage)) for stage in captured_stages}}
+        self._validate_snapshot(payload, full=not self.segmentation_only)
         (self.cache_dir / "context.json").write_bytes(_json_bytes(payload))
         self.snapshot = payload
 
@@ -478,10 +498,10 @@ class SeriesReuseSession:
             self.root / "metadata" / "dicom_metadata.json",
         ):
             raise ValueError("Source series changed before cache publication")
-        if not validate_hu_cache(self.cache_dir / "hu"):
+        if not self.segmentation_only and not validate_hu_cache(self.cache_dir / "hu"):
             raise ValueError("Incomplete HU cache")
         self.capture_context(context)
-        if self.hit and self._local_entry is not None:
+        if self._local_entry is not None:
             self._adopt_entry(context, self._local_entry)
             return
         files = {str(path.relative_to(self.cache_dir)): _hash_file(path)
@@ -490,6 +510,8 @@ class SeriesReuseSession:
                  "segmentation_key": self.segmentation_key,
                  "processing_key": self.processing_key, "files": files}
         request = context.request
+        if self.segmentation_only:
+            ready["scope"] = "segmentation"
         ready["summary"] = {
             "slice_part": request.slice_part.value,
             "study_type": request.study_type.value,
@@ -505,7 +527,8 @@ class SeriesReuseSession:
         destination.parent.mkdir(parents=True, exist_ok=True)
         self.cache_dir.replace(destination)
         self._adopt_entry(context, destination)
-        RunLog("[同图缓存] 完整快照已发布到本序列缓存")
+        kind = "分割" if self.segmentation_only else "完整"
+        RunLog(f"[同图缓存] {kind}快照已发布到本序列缓存")
 
     def _adopt_entry(self, context, destination):
         # Context results must not point at the now-removed private workspace.

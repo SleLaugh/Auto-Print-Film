@@ -2515,6 +2515,7 @@ class Stage6SlicePlanningTest(unittest.TestCase):
         ]
 
         self.assertEqual(set(whole_range_slice_parts), {
+            "左膝关节", "右膝关节",
             "颈椎", "胸椎", "腰椎", "胸腰椎", "全脊柱", "肺部", "颅脑", "髋骨", "上腹部", "下腹部", "全腹部",
         })
 
@@ -2549,7 +2550,7 @@ class Stage6SlicePlanningTest(unittest.TestCase):
                 )
 
     def test_checked_in_localizer_planes_cover_every_slice_rule(self):
-        """每个状位与切法都应显式配置不同于重建面的定位图状位。"""
+        """VRT 定位图随旋转平面生成，常规切片显式指定另一状位。"""
 
         config = load_slice_part_config()
         for slice_part, part in config["slice_parts"].items():
@@ -2560,6 +2561,12 @@ class Stage6SlicePlanningTest(unittest.TestCase):
                         plane=plane,
                         slice_type=slice_type,
                     ):
+                        if slice_type == "VRT":
+                            self.assertIn(plane, {"横状位", "冠状位", "矢状位"})
+                            self.assertEqual(set(rule), {"regions"})
+                            name, = rule["regions"]
+                            self.assertEqual(part["localization"]["regions"][name]["type"], "whole_range")
+                            continue
                         self.assertIn(
                             rule["localizer_plane"],
                             {"横状位", "矢状位", "冠状位"},

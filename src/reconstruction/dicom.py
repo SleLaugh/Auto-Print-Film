@@ -57,6 +57,11 @@ _DICOM_CHARSET_CODECS = {
 }
 
 
+def target_laterality(slice_part: str | None) -> str:
+    """按已选侧部位的左右前缀给派生图标侧；整体部位留空。"""
+    return {"左": "L", "右": "R"}.get((slice_part or "")[:1], "")
+
+
 def read_source_dicom_metadata(source: str | Path) -> Dict[str, str]:
     """读取原始序列的患者/检查级标签，供派生 DICOM 继承。"""
 
@@ -158,7 +163,7 @@ def write_ct_dicom(
         if tag in _INHERITED_TAGS and tag != "0008|0005":
             image_2d.SetMetaData(
                 tag,
-                _normalize_metadata_value(value, specific_character_set),
+                normalize_dicom_text(value, specific_character_set),
             )
     # GDCM 接收的是 Python Unicode 文本，派生文件统一声明 UTF-8，避免继承
     # GB18030 声明后实际仍写出 UTF-8 字节，导致标准 DICOM 读取器解码乱码。
@@ -199,6 +204,8 @@ def write_ct_dicom(
         f"{group_name}_{index}_{total_slices}",
     )
     image_2d.SetMetaData("0020|000d", study_uid)
+    if side := target_laterality(plan.get("slice_part")):
+        image_2d.SetMetaData("0020|0060", side)
     image_2d.SetMetaData("0020|000e", series_uid)
     image_2d.SetMetaData("0020|0013", str(index))
     image_2d.SetMetaData("0020|0032", _format_point(first_pixel))
@@ -319,6 +326,7 @@ def write_localizer_dicom(
     study_uid: str,
     source_metadata: Dict[str, str] | None = None,
     geometry_metadata: Dict[str, str] | None = None,
+    slice_part: str | None = None,
 ) -> None:
     """写出不参与正式切片编号的定位图 DICOM。"""
 
@@ -348,7 +356,7 @@ def write_localizer_dicom(
         if tag in _INHERITED_TAGS and tag != "0008|0005":
             image_2d.SetMetaData(
                 tag,
-                _normalize_metadata_value(value, specific_character_set),
+                normalize_dicom_text(value, specific_character_set),
             )
     image_2d.SetMetaData("0008|0005", _DERIVED_CHARACTER_SET)
 
@@ -358,6 +366,8 @@ def write_localizer_dicom(
     image_2d.SetMetaData("0008|0060", "CT")
     image_2d.SetMetaData("0008|103e", f"Localizer-{window.name}")
     image_2d.SetMetaData("0020|000d", study_uid)
+    if side := target_laterality(slice_part):
+        image_2d.SetMetaData("0020|0060", side)
     image_2d.SetMetaData("0020|000e", series_uid)
     image_2d.SetMetaData("0020|0013", "1")
     _set_window_metadata(image_2d, window)
@@ -442,7 +452,7 @@ def _extract_singleton_axis(image: sitk.Image) -> sitk.Image:
     return sitk.Extract(image, size, [0, 0, 0])
 
 
-def _normalize_metadata_value(value: Any, specific_character_set: str) -> str:
+def normalize_dicom_text(value: Any, specific_character_set: str) -> str:
     """把含 surrogateescape 字节的 DICOM 文本恢复成合法 Unicode。"""
 
     text = str(value)

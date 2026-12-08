@@ -24,6 +24,8 @@ from src.core.delivery_report import (
 )
 from src.core.errors import OutputValidationError
 from src.models import ReportingStageResult
+from src.reconstruction.dicom import target_laterality
+from src.reconstruction.vrt_dicom import validate_vrt_series
 from src.utils import DebugLog, is_debug_file_enabled
 
 
@@ -48,7 +50,10 @@ class ReportingStage(BaseStage):
         # 先校验再发布交付报告，避免调用方把不完整或几何不一致的序列当成成功结果。
         DebugLog("  [1] validate_output: 校验 DICOM 输出契约...")
         validation = self._validate_reconstruction(
-            context.get_result('reconstruction') or {}
+            context.get_result('reconstruction') or {},
+            plane_configs=request.plane_configs,
+            requested_part=request.slice_part.value,
+            planned=(context.get_result("planning") or {}).get("plans", []),
         )
         debug_report_path = ""
         if is_debug_file_enabled():
@@ -177,10 +182,12 @@ class ReportingStage(BaseStage):
                     plane_config.requested_slice_image_count,
                 ),
                 'WindowPresetList': self._delivery_windows(
-                    config['WindowPresets'],
+                    [config['RenderMode']] if config['SliceType'] == 'VRT' else config['WindowPresets'],
                     matching_outputs,
                 ),
             }
+            if config['SliceType'] == 'VRT':
+                item['RenderMode'] = config['RenderMode']
             if 'FillPercent' in config:
                 item['FillPercent'] = config['FillPercent']
             plane_list.append(item)
@@ -252,6 +259,15 @@ class ReportingStage(BaseStage):
 
         region = ReportingStage._resolve_region(output)
         window_outputs = output.get('window_outputs') or {}
+        if output.get('geometry_type') == 'volume_render':
+            directory = str(window_outputs[window_name])
+            return {
+                'Region': region, 'ActualSliceImageCount': output['slice_count'], 'Path': directory,
+                'LocalizerPath': str(Path(directory) / 'Localizer.dcm'),
+                'AnglesDeg': output['angles_deg'], 'AxisLPS': output['axis_lps'],
+                'InitialDirectionLPS': output['initial_direction_lps'],
+                'CenterLPS': output['center_lps'], 'FieldMM': output['field_mm'],
+            }
         return {
             'Region': region,
             'ActualSliceThickness': round(
@@ -394,7 +410,7 @@ class ReportingStage(BaseStage):
             'plane': plan.get('plane', ''),
             'group_name': plan.get('group_name', ''),
             'geometry_type': plan.get('geometry_type', ''),
-            'slice_count': len(plan.get('slices', [])),
+            'slice_count': len(plan.get('angles_deg', plan.get('slices', []))),
             'slice_thickness': plan.get('slice_thickness'),
             'slice_spacing': plan.get('slice_spacing'),
             'window_presets': list(plan.get('window_presets', [])),
@@ -416,10 +432,45 @@ class ReportingStage(BaseStage):
             'outputs': cls._json_safe(outputs),
         }
 
+    @staticmethod
+    def _check_vrt_delivery_against_plans(plans: list[dict], outputs: list[dict]) -> list[str]:
+        """含 VRT 的任务逐组对齐第六、七阶段；遗漏任一混合计划也不能发布成功。"""
+        errors = []
+        by_id = {item["plan_id"]: item for item in outputs if item.get("plan_id")}
+        expected_ids = {plan["plan_id"] for plan in plans}
+        if set(by_id) != expected_ids:
+            errors.append(f"第六阶段与实际输出的计划不符，缺少 {sorted(expected_ids - by_id.keys())}，"
+                          f"多出 {sorted(by_id.keys() - expected_ids)}")
+        for plan in plans:
+            plan_id = plan["plan_id"]
+            actual = by_id.get(plan_id)
+            if actual is None:
+                continue
+            expected = {
+                "config_id": plan["config_id"], "slice_type": plan["slice_type"],
+                "geometry_type": plan["geometry_type"], "plane": plan.get("output_plane") or plan["plane"],
+            }
+            if plan["slice_type"] == "VRT":
+                # 相机与角度由第六阶段确定，第七阶段只负责采样和序列化。
+                for key in ("render_mode", "center_lps", "axis_lps", "initial_direction_lps",
+                            "field_mm", "angles_deg"):
+                    expected[key] = plan[key]
+                expected["slice_count"] = len(plan["angles_deg"])
+            else:
+                expected["slice_count"] = len(plan["slices"])
+            changed = [key for key, value in expected.items() if actual.get(key) != value]
+            if changed:
+                errors.append(f"{plan_id} 实际输出与第六阶段计划不符：{', '.join(changed)}")
+        return errors
+
     @classmethod
     def _validate_reconstruction(
         cls,
         reconstruction: Dict[str, Any],
+        *,
+        plane_configs=(),
+        requested_part: str | None = None,
+        planned: list[dict] | None = None,
     ) -> Dict[str, Any]:
         """逐计划校验正式切片、定位图及同计划各窗位的共享几何。"""
 
@@ -435,6 +486,25 @@ class ReportingStage(BaseStage):
                 '第七阶段计划汇总数量不一致，'
                 f"声明 {int(reconstruction['plan_count'])} 个，实际 {len(outputs)} 个"
             )
+
+        if planned is not None and any(cfg.to_dict()["SliceType"] == "VRT" for cfg in plane_configs):
+            errors.extend(cls._check_vrt_delivery_against_plans(planned, outputs))
+
+        for ordinal, plane_config in enumerate(plane_configs, start=1):
+            config = plane_config.to_dict()
+            if config['SliceType'] == 'VRT':
+                config_id = plane_config.config_id or f'配置{ordinal:02d}'
+                matches = [item for item in outputs if item.get('config_id') == config_id]
+                if len(matches) != 1 or any(
+                    item.get('geometry_type') != 'volume_render'
+                    or item.get('slice_type') != 'VRT'
+                    or item.get('slice_count') != config.get('SliceImageCount')
+                    or item.get('render_mode') != config.get('RenderMode')
+                    or item.get('source_plane') != config['Plane']
+                    or list(item.get('window_outputs', {})) != [config.get('RenderMode')]
+                    for item in matches
+                ):
+                    errors.append(f'{config_id} 的 VRT 输出与请求的状位、数量或渲染方式不符')
 
         declared_plan_ids: set[str] = set()
         output_directory_owners: dict[str, str] = {}
@@ -454,14 +524,18 @@ class ReportingStage(BaseStage):
             expected_spacing = cls._optional_finite_float(
                 output.get('slice_spacing')
             )
-            if output.get('slice_thickness') is None:
-                errors.append(f'{plan_id} 第七阶段输出摘要缺少 slice_thickness')
-            elif expected_thickness is None:
-                errors.append(f'{plan_id} 第七阶段输出摘要中的 slice_thickness 无效')
-            if output.get('slice_spacing') is None:
-                errors.append(f'{plan_id} 第七阶段输出摘要缺少 slice_spacing')
-            elif expected_spacing is None:
-                errors.append(f'{plan_id} 第七阶段输出摘要中的 slice_spacing 无效')
+            is_vrt = output.get('geometry_type') == 'volume_render'
+            if is_vrt and requested_part and output.get('slice_part') != requested_part:
+                errors.append(f'{plan_id} VRT 部位与请求不一致')
+            if not is_vrt:
+                if output.get('slice_thickness') is None:
+                    errors.append(f'{plan_id} 第七阶段输出摘要缺少 slice_thickness')
+                elif expected_thickness is None:
+                    errors.append(f'{plan_id} 第七阶段输出摘要中的 slice_thickness 无效')
+                if output.get('slice_spacing') is None:
+                    errors.append(f'{plan_id} 第七阶段输出摘要缺少 slice_spacing')
+                elif expected_spacing is None:
+                    errors.append(f'{plan_id} 第七阶段输出摘要中的 slice_spacing 无效')
 
             window_outputs = output.get('window_outputs') or {}
             if not window_outputs:
@@ -491,14 +565,18 @@ class ReportingStage(BaseStage):
                     )
                 else:
                     output_directory_owners[directory_key] = owner
-                result = cls._validate_dicom_series(
-                    plan_id=plan_id,
-                    window_name=str(window_name),
-                    directory=directory_path,
-                    expected_count=expected_count,
-                    expected_thickness=expected_thickness,
-                    expected_spacing=expected_spacing,
-                )
+                if is_vrt:
+                    result = validate_vrt_series(output, window_name, directory_path)
+                else:
+                    result = cls._validate_dicom_series(
+                        plan_id=plan_id,
+                        window_name=str(window_name),
+                        directory=directory_path,
+                        expected_count=expected_count,
+                        expected_thickness=expected_thickness,
+                        expected_spacing=expected_spacing,
+                        expected_side=target_laterality(requested_part),
+                    )
                 plan_series.append(result)
                 series_results.append(result)
                 errors.extend(result['errors'])
@@ -571,6 +649,7 @@ class ReportingStage(BaseStage):
         expected_count: int,
         expected_thickness: float | None = None,
         expected_spacing: float | None = None,
+        expected_side: str = "",
     ) -> Dict[str, Any]:
         """校验一个窗位的正式切片和独立 Localizer DICOM 契约。"""
 
@@ -615,6 +694,8 @@ class ReportingStage(BaseStage):
             indices.append(int(match.group(1)))
             try:
                 dataset = pydicom.dcmread(str(file_path), stop_before_pixels=True)
+                if expected_side and dataset.get("Laterality") != expected_side:
+                    errors.append(f"{plan_id}/{window_name}/{file_path.name} 与请求侧别不一致")
                 series_uid = str(getattr(dataset, 'SeriesInstanceUID', '')).strip()
                 study_uid = str(getattr(dataset, 'StudyInstanceUID', '')).strip()
                 sop_uid = str(getattr(dataset, 'SOPInstanceUID', '')).strip()
@@ -698,6 +779,8 @@ class ReportingStage(BaseStage):
                 localizer_dataset = pydicom.dcmread(
                     str(localizer_path), stop_before_pixels=True
                 )
+                if expected_side and localizer_dataset.get("Laterality") != expected_side:
+                    errors.append(f"{plan_id}/{window_name}/Localizer.dcm 与请求侧别不一致")
                 localizer_geometry = cls._dicom_geometry(
                     localizer_dataset,
                     include_slice_metrics=False,

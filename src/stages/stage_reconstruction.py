@@ -26,6 +26,9 @@ from src.core.context import ProcessingContext
 from src.core.resources import resource_operation
 from src.models import ReconstructionStageResult, WindowPreset
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
+from src.planning.vrt import validate_vrt_plan
+from src.reconstruction.vrt import render_views, render_localizer
+from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
 from src.reconstruction.dicom import (
     new_uid,
     read_source_dicom_metadata,
@@ -123,7 +126,7 @@ class ReconstructionStage(BaseStage):
     
     def execute(self, context: ProcessingContext) -> ProcessingContext:
         """
-        执行第六阶段的全部平面切片计划并输出分窗位 DICOM 序列。
+        执行切片或旋转相机计划，分别按窗位或渲染方式写出 DICOM。
 
         状位与计划串行执行，同一计划内的不同窗位可并行；每个重建区域都会生成
         自己的数字编号切片和 Localizer 定位图。
@@ -144,7 +147,7 @@ class ReconstructionStage(BaseStage):
             raise ValueError("前置阶段 'planning' 结果不存在")
         
         # 第三阶段明确选定后续使用的 raw 图像，第四阶段把稳定路径转交给重建。
-        # 未回正时是原始 raw_0000.nii.gz；发生回正时才指向校正候选。
+        # 该路径可以是原始、回正或已选侧清理的 CT，所有重建方式读取同一份。
         # corrected_raw_path 是调试 JSON 中保留的同义摘要字段。
         image_path = (
             loc_result.get('raw_for_reconstruction_path')
@@ -160,7 +163,8 @@ class ReconstructionStage(BaseStage):
             self._validate_plan(plan)
 
         hu_cache_dir = None
-        if reuse_session is not None and not getattr(reuse_session, "disabled", False):
+        if (reuse_session is not None and not getattr(reuse_session, "disabled", False)
+                and not getattr(reuse_session, "segmentation_only", False)):
             try:
                 hu_cache_dir = reuse_session.cache_dir / "hu"
                 ordered_plans = [
@@ -173,7 +177,7 @@ class ReconstructionStage(BaseStage):
                 hu_cache_dir = None
         
         DebugLog("=" * 60)
-        DebugLog("【第七阶段】重建与输出 - MPR重建与DICOM生成")
+        DebugLog("【第七阶段】重建与输出 - 执行重建计划与 DICOM 写出")
         DebugLog(f"  输入图像: {image_path}")
         DebugLog(f"  输出目录: {request.output_dir}")
         DebugLog(f"  规划组数: {len(plans)}")
@@ -189,17 +193,19 @@ class ReconstructionStage(BaseStage):
         with resource_operation("reconstruction", "read_source_image", path=str(image_path)):
             image = sitk.ReadImage(str(image_path))
         localizer_intensity_cache = _LocalizerIntensityCache(image)
-        segmentation_path = (
-            loc_result.get("seg_for_reconstruction_path")
-            or loc_result.get("corrected_seg_path")
-            or loc_result.get("seg_path")
-        )
-        if not segmentation_path:
-            raise ValueError("整组居中需要 seg_for_reconstruction_path")
-        with resource_operation(
-            "reconstruction", "read_segmentation", path=str(segmentation_path),
-        ):
-            segmentation = sitk.ReadImage(str(segmentation_path))
+        # VRT 的中心、轴和视野已在规划阶段确定。只有切片取景还需要读分割图。
+        slice_plans = [plan for plan in plans if plan.get("geometry_type") != "volume_render"]
+        segmentation = None
+        if slice_plans:
+            segmentation_path = (
+                loc_result.get("seg_for_reconstruction_path")
+                or loc_result.get("corrected_seg_path")
+                or loc_result.get("seg_path")
+            )
+            if not segmentation_path:
+                raise ValueError("整组居中需要 seg_for_reconstruction_path")
+            with resource_operation("reconstruction", "read_segmentation", path=str(segmentation_path)):
+                segmentation = sitk.ReadImage(str(segmentation_path))
         anatomical_analysis = context.get_result("anatomical_analysis") or {}
         # 与第六阶段消费相同的展平结果。脑区仍是独立切割目标，骨性支持
         # 只能在最终脑 SI 范围及计划允许的颅顶余量内取景，不通过坐标表扩展层组。
@@ -209,14 +215,14 @@ class ReconstructionStage(BaseStage):
         body_source_support = (
             BodyImageSupport(image)
             if any(uses_target_centered_canvas(plan) and selected_region_framing(plan) is None
-                   for plan in plans) else None
+                   for plan in slice_plans) else None
         )
         framing_context = load_framing_context(
             loc_result.get("dataset_json_path"), loc_result.get("coords", {}),
         ) if any(plan.get("fill_percent") and selected_region_framing(plan) is None
-                 for plan in plans) else None
+                 for plan in slice_plans) else None
         merge_framing_support = False
-        if request.slice_part.value == "颅脑" and anatomical_analysis.get("framing_label_ids"):
+        if slice_plans and request.slice_part.value == "颅脑" and anatomical_analysis.get("framing_label_ids"):
             frame = anatomical_analysis["anatomical_geometry"]["global_frame"]
             framing_context = FramingContext(
                 label_ids=tuple(anatomical_analysis["framing_label_ids"]),
@@ -225,18 +231,21 @@ class ReconstructionStage(BaseStage):
             merge_framing_support = True
         with resource_operation("reconstruction", "prepare_framing_label_index"):
             framing_label_index = FramingLabelIndex.for_plans(
-                segmentation, loc_result.get("coords", {}), plans,
+                segmentation, loc_result.get("coords", {}), slice_plans,
                 context=framing_context, merge_context_into_target=merge_framing_support,
             )
         symmetry_planes = {
             str(plan.get("plan_id", "")): plane
-            for plan in plans
+            for plan in slice_plans
             if (plane := resolve_symmetry_framing_plane(plan, anatomical_analysis)) is not None
         }
         preprocessing_result = context.get_result("preprocessing") or {}
         source_metadata = dict(preprocessing_result.get("source_dicom_metadata") or {})
         if not source_metadata:
             source_metadata = read_source_dicom_metadata(request.dicom_dir)
+        if len(slice_plans) < len(plans):
+            names = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(str(request.dicom_dir))
+            vrt_metadata = {**source_metadata, "source_references": read_vrt_source_references(names)}
         study_uid = source_metadata.get("0020|000d") or new_uid()
         plan_results = []
         # 状位之间严格串行：先完成某个状位下的所有计划及窗位写出，再进入
@@ -271,6 +280,12 @@ class ReconstructionStage(BaseStage):
                 )
             for plan in plane_plans:
                 DebugLog(f"  执行 plan: {plan['plan_id']}")
+                if plan.get("geometry_type") == "volume_render":
+                    plan_results.append(write_vrt_series(
+                        plan, output_root, vrt_metadata, study_uid,
+                        render_views(image, plan), render_localizer(image, plan),
+                    ))
+                    continue
                 with resource_operation(
                     "reconstruction", "execute_plan", plan_id=plan["plan_id"],
                     geometry_type=plan.get("geometry_type"), slice_count=len(plan["slices"]),
@@ -1687,6 +1702,7 @@ class ReconstructionStage(BaseStage):
             study_uid=study_uid,
             source_metadata=source_metadata,
             geometry_metadata=geometry_metadata,
+            slice_part=plan.get("slice_part"),
         )
         if is_debug_file_enabled():
             ReconstructionStage._write_debug_localizer_png(
@@ -1867,6 +1883,9 @@ class ReconstructionStage(BaseStage):
         if not plan.get("plan_id"):
             raise ValueError("plan_id 不能为空")
         geometry_type = plan.get("geometry_type")
+        if geometry_type == "volume_render":
+            validate_vrt_plan(plan)
+            return
         if geometry_type not in {"plane_stack", "curved_stack"}:
             raise ValueError(
                 f"plan_id={plan_id} geometry_type={geometry_type} "

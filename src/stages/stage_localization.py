@@ -804,7 +804,7 @@ class LocalizationOperations(
                 'correction_applied': False,
                 'reason': 'correction_requested 为 false',
             }
-        if image is not None and pose_method in {"brain", "hip", "lung"}:
+        if image is not None and pose_method in {"brain", "hip", "lung", "knee"}:
             # 三维姿态在第五阶段计算，重建时一次采样到最终方向。
             # 此处不再分配整块 PCA 点云或先做整卷 XY 插值。
             return {
@@ -815,7 +815,7 @@ class LocalizationOperations(
                 "correction_status": "deferred_to_anatomical_frame",
                 "correction_applied": False,
                 "should_correct": False,
-                "reason": "由第五阶段左右对称面统一确定各状位方向",
+                "reason": "由第五阶段解剖坐标统一确定各状位方向",
             }
         if pose_method != "spine" and not self._is_vertebrae_targets(label_targets):
             target_mask = self._build_target_mask(seg_array, label_targets)

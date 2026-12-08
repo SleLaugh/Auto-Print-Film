@@ -305,7 +305,7 @@ class AnatomicalAnalysisStage(LocalizationOperations):
                 label_pose_annotations=pose_annotations,
                 label_indices_zyx=(
                     {name: label_regions[name].indices_zyx for name in pose_labels}
-                    if pose_method == "spine" else None
+                    if pose_method in {"spine", "knee"} else None
                 ),
                 pose_method=pose_method,
                 pose_roles=pose_roles,

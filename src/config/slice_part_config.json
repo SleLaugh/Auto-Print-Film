@@ -27,6 +27,9 @@
         "L5": "vertebrae_L5",
         "S1": "vertebrae_S1",
         "lung": "lung",
+        "patella": "patella",
+        "tibia": "tibia",
+        "fibula": "fibula",
         "brain": "brain",
         "hip_left": "hip_left",
         "hip_right": "hip_right",
@@ -37,6 +40,70 @@
         "femur_right": "femur_right"
     },
     "slice_parts": {
+        "左膝关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.0, "max": 3.0}, "model_id": 947}]
+            },
+            "localization": {
+                "pose": {"method": "knee", "labels": ["femur_left", "patella", "tibia", "fibula"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_left", "patella", "tibia", "fibula"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_left", "patella", "tibia", "fibula"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_left", "patella", "tibia", "fibula"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"]}},
+                "矢状位": {"VRT": {"regions": ["default"]}},
+                "横状位": {
+                    "VRT": {"regions": ["default"]},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "矢状位"
+                    }
+                }
+            }
+        },
+        "右膝关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.0, "max": 3.0}, "model_id": 947}]
+            },
+            "localization": {
+                "pose": {"method": "knee", "labels": ["femur_right", "patella", "tibia", "fibula"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_right", "patella", "tibia", "fibula"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_right", "patella", "tibia", "fibula"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_right", "patella", "tibia", "fibula"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"]}},
+                "矢状位": {"VRT": {"regions": ["default"]}},
+                "横状位": {
+                    "VRT": {"regions": ["default"]},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "矢状位"
+                    }
+                }
+            }
+        },
         "颅脑": {
             "enabled": true,
             "model_rules": {

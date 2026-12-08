@@ -64,7 +64,7 @@ class FramingLabelIndex:
     ) -> "FramingLabelIndex | None":
         """仅为需要三维点云的计划收集标签；纯 CPR 请求保持仅掩膜路径。"""
 
-        point_plans = [plan for plan in plans if plan.get("geometry_type") != "curved_stack"]
+        point_plans = [plan for plan in plans if plan.get("geometry_type") not in {"curved_stack", "volume_render"}]
         if len(point_plans) < 2:
             return None
         ids = set()

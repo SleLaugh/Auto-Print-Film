@@ -14,6 +14,8 @@ class SlicePartEnum(Enum):
     腰椎 = "腰椎"
     胸腰椎 = "胸腰椎"
     全脊柱 = "全脊柱"
+    左膝关节 = "左膝关节"
+    右膝关节 = "右膝关节"
     肺部 = "肺部"
     骶骨 = "骶骨"
     髋骨 = "髋骨"
@@ -34,6 +36,36 @@ class SliceType(Enum):
     MPR = "MPR"
     CPR = "CPR"
     椎间隙 = "椎间隙"
+    VRT = "VRT"
+
+
+class VRTRenderMode(Enum):
+    """跨部位共用的显示方式；中文名称同时用于协议、报告和示例文件。"""
+
+    骨骼灰度 = "骨骼灰度"
+    骨骼半透明 = "骨骼半透明"
+    高密度骨强调 = "高密度骨强调"
+    骨与软组织叠加 = "骨与软组织叠加"
+    体表轮廓 = "体表轮廓"
+    多结构分色 = "多结构分色"
+    剖切体渲染 = "剖切体渲染"
+    最大密度投影 = "最大密度投影"
+    平均密度投影 = "平均密度投影"
+    最小密度投影 = "最小密度投影"
+    阈值表面显示 = "阈值表面显示"
+    电影级体渲染 = "电影级体渲染"
+    去骨血管显示 = "去骨血管显示"
+    尿酸盐着色 = "尿酸盐着色"
+
+    @classmethod
+    def require_available(cls, value):
+        """预检与内部计划共用执行门禁，避免待实现方式误用骨骼渲染器。"""
+        if value is None:
+            raise ValueError("VRT 缺少 RenderMode")
+        mode = cls(value)
+        if mode is not cls.骨骼灰度:
+            raise ValueError(f"VRT 渲染方式「{mode.value}」尚未实现")
+        return mode
 
 
 class PlaneTypeEnum(Enum):

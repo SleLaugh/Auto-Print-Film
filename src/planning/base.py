@@ -7,13 +7,14 @@ from dataclasses import dataclass, field
 from typing import Any, List
 
 from src.models import SlicePlan
+from src.models.reconstruction import VolumeRenderPlan
 
 
 @dataclass
 class PlanningResult:
     """第六阶段 planner 的统一返回结果。"""
 
-    plans: List[SlicePlan] = field(default_factory=list)
+    plans: List[SlicePlan | VolumeRenderPlan] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     planner_name: str = ""
 
@@ -23,9 +24,10 @@ def select_planner(slice_part: str, slice_type: str) -> Any:
     根据切割部位和外部指定的 SliceType 选择第六阶段 planner。
 
     planner 的输出结构保持一致，差异只留在“从哪里切、怎么生成路径”的
-    业务逻辑里。第七阶段只看 SlicePlan，不关心这里选中了哪个 planner。
+    业务逻辑里。第七阶段根据计划的几何类型执行切片或体渲染。
     """
 
+    from src.planning.vrt import VolumeRenderPlanner
     from src.planning.cervical import CervicalInterspacePlanner
     from src.planning.lumbar import LumbarInterspacePlanner, LumbarWholeRangePlanner
     from src.planning.single_label import SingleLabelWholeRangePlanner
@@ -41,6 +43,8 @@ def select_planner(slice_part: str, slice_type: str) -> Any:
     key = (slice_part, slice_type)
     if key in planner_types:
         return planner_types[key]()
+    if slice_type == "VRT":
+        return VolumeRenderPlanner()
     if slice_type in {"MPR", "CPR"}:
         return SingleLabelWholeRangePlanner()
     raise ValueError(

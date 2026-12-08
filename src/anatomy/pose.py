@@ -8,6 +8,7 @@ import SimpleITK as sitk
 
 from src.anatomy.brain import estimate_brain_frame_with_diagnostics
 from src.anatomy.hip import estimate_hip_frame_with_diagnostics
+from src.anatomy.knee_preparation import estimate_knee_frame
 from src.anatomy.lung import estimate_lung_frame_with_diagnostics
 from src.anatomy.spine import estimate_spine_frame_with_diagnostics
 from src.models import AnatomicalGeometryResult
@@ -33,6 +34,10 @@ PoseEstimator = Callable[[PoseInputs], tuple[AnatomicalGeometryResult, dict[str,
 
 def _brain(inputs: PoseInputs):
     return estimate_brain_frame_with_diagnostics(inputs.target_mask, inputs.image)
+
+
+def _knee(inputs: PoseInputs):
+    return estimate_knee_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx)
 
 
 def _lung(inputs: PoseInputs):
@@ -84,7 +89,7 @@ def _spine(inputs: PoseInputs):
 
 
 POSE_ESTIMATORS: dict[str, PoseEstimator] = {
-    "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
+    "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
 }
 
 

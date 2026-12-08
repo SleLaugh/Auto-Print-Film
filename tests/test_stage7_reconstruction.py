@@ -32,6 +32,20 @@ from src.utils.Logger_utils import _logger_manager
 class Stage7ReconstructionTest(unittest.TestCase):
     """覆盖第七阶段平面堆栈、CPR、定位图和 DICOM 写出。"""
 
+    def test_knee_mpr_series_and_localizer_have_same_verified_laterality(self):
+        for part, side in (("左膝关节", "L"), ("右膝关节", "R"), ("颈椎", None)):
+            with self.subTest(part=part), tempfile.TemporaryDirectory() as temp_dir:
+                context = self._make_context_with_one_plan(temp_dir, slice_count=1)
+                plan = context.get_result("planning")["plans"][0]
+                plan["slice_part"] = part
+                ReconstructionStage().execute(context)
+                files = list(Path(temp_dir).rglob("*.dcm"))
+                self.assertTrue(any(path.name == "Localizer.dcm" for path in files))
+                self.assertTrue(any(path.stem.isdecimal() for path in files))
+                for path in files:
+                    tags = pydicom.dcmread(path, stop_before_pixels=True)
+                    self.assertEqual(getattr(tags, "Laterality", None), side)
+
     @staticmethod
     def _max_line_fit_residual(points_zyx: np.ndarray) -> float:
         """返回二维高亮点到最佳直线的最大像素残差。"""

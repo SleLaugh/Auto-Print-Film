@@ -253,6 +253,7 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 [生产部署说明](../../docs/production.md)。
 程序只在 `nnUNet_results` 中按 `Dataset<ID>_` 精确匹配编号，并向 nnUNet 传递完整数据集名称，避免
 不同长度的数据集编号被外部命令的前缀匹配混为同一编号。
+第三阶段解析标签时优先读取 `seg.nii.gz` 同目录的 `dataset.json`；缺少该文件时才使用模型根目录中的标签表。查找顺序见[配置校验设计](../../docs/superpowers/architecture/2026-10-08-配置校验与回归门禁设计.md)。
 
 ### `localization`
 

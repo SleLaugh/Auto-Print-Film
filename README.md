@@ -36,8 +36,7 @@ JSON 配置，应用目录和压缩包都会包含。仅在需要沿用上次 `d
 `dev build --keep-config`。
 nnUNet、PyTorch 和模型继续使用外部环境，通过 `nnuNet_config.json` 配置路径，不打入包。
 新机器克隆项目后先运行一次 `./dev install-command`，或直接使用 `./dev build`。
-支持 `ExecutablePath` 的 .NET Worker 直接启动程序，未设置时保留
-`PythonExecutablePath` + `MainScriptPath` 兼容方式。服务调用路径示例为
+当前 .NET Worker 初始化时校验 `ExecutablePath`。路径为空或文件不存在时初始化失败；配置有效时直接启动该程序。服务调用路径示例为
 `/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm`；移动目录后同步调整
 服务配置中的 `ExecutablePath`。只有使用尚未支持该字段的旧 Worker 时，才需先改造并
 重新发布 Worker。
@@ -89,8 +88,8 @@ python -m pip install -r requirements.txt
 `python -m pip install -r requirements.txt`；使用发布程序时需重新执行 `dev build`
 并更新完整应用包。已有分割缓存可继续复用，原有成片须重新切割才会采用新的方向。
 
-独立转换工具 `src/OKT-convert2nii.py` 另需安装 `requirements-tools.txt` 中的依赖；
-这些工具依赖不随主应用发布。
+独立转换工具另需安装 `requirements-tools.txt` 中的依赖；
+这些工具依赖不随主应用发布。见[转换脚本](src/utils/OKT-convert2nii.py)。
 
 ## 配置外部 nnUNet
 
@@ -219,15 +218,16 @@ Linux 下超时、原生崩溃或后台 worker 异常退出后，只有确认本
 不包括缓存锁等待和后续重建。C# 不参与超时或重试判断。
 这些改动需要重新构建并更新应用包，之后调整 JSON 无需重新打包。
 
-JSON 中 `disable_tta` 使用布尔值，默认 `false`，设为 `true` 会关闭镜像增强、减少重复推理。
-`step_size` 使用数值，范围为 `0 < step_size <= 1`，默认 `0.5`；增大步长可以减少
+仓库 JSON 设置 `disable_tta=true` 和 `step_size=0.7`。未通过配置或环境指定这两项时，
+程序内建值分别为 `false` 和 `0.5`。启用 `disable_tta` 会关闭镜像增强、减少重复推理。
+`step_size` 的有效范围为 `0 < step_size <= 1`；增大步长可以减少
 滑窗重叠。`num_processes_preprocessing` 和 `num_processes_segmentation_export`
 分别对应 nnUNet 的 `-npp`、`-nps`，默认均为 `1`，只接受正整数，拒绝布尔值和浮点数。
 环境变量也可使用同名字段，分别接受 `true`/`false`、数值文本和整数文本；Python 显式配置
 既支持这些顶层字段，也支持放在 `nnunet` 段中。
 单病例的预处理原本实际已限制为 1 个进程；本次默认主要将导出进程池从 3 减为 1，
 以减少主机内存和并发资源占用，不改变模型、TTA 或滑窗步长。
-当前已关闭镜像增强并使用 `step_size=0.7`；如需继续调整，先依据阶段计时确认滑窗预测
+如需继续调整，先依据阶段计时确认滑窗预测
 是否为主要耗时，再比较其他步长。
 这些调整可能影响分割及自动切割定位，应比较实际病例的耗时和切割结果。
 分割缓存仍按模型 ID 复用；测试参数变化时使用新的 `-c` 目录，或清理对应的
@@ -481,7 +481,7 @@ python main.py -h
 层厚、层间距用 `0` 表示未配置，三项至少有一项非零。脚本不读取 `.vscode/launch.json`，
 完整配置约定见[批量执行与配置透传设计](docs/superpowers/architecture/2026-10-08-批量执行与配置透传设计.md)。
 
-先只打印命令、检查路径和部位映射，不真正处理影像：
+先用预演检查病例目录和部位映射。脚本只对已存在的输入目录打印命令，不启动切片；有病例目录缺失时退出码为 1。
 
 ```bash
 bash scripts/batch_test_plan.sh --dry-run
@@ -756,9 +756,7 @@ AP 取输入 AP 基准在 LR 正交平面内的投影，SI 由 LR 与 AP 叉积�
 横状位 MPR 当前通过 `face_extension_mm` 默认向头侧补 `10 mm`、下侧不补，改善脑区边界
 与骨性颅顶之间的覆盖差；冠状位、矢状位没有这项默认余量。这是工程余量，不保证
 所有病例均完整包含颅顶，也不能补出源扫描缺失的组织。
-第七阶段可从同次模型 `dataset.json` 解析真实 `skull`，只保留沿最终头脚轴与脑区物理
-支撑范围有正重叠的骨体素；横状位计划的取景上界同步增加头侧配置余量，下界仍停在
-脑区范围，辅助脑部取景、居中和防裁边。缺少可用骨标签时
+第五阶段从本次分割对应的 `dataset.json` 解析 `skull` 的实际 ID 并检查分割中是否有骨体素。第六阶段把横状位头侧取景余量写入计划。第七阶段按最终头脚轴筛选取景用骨体素：下界取脑区下界，上界对横状位计入计划余量，仅纳入物理支撑与该范围有正重叠的部分。缺少可用骨标签时
 仅用脑区取景并告警；脑区接触源图像边界时报告截断风险，不补出扫描外组织。
 定位图 CT 背景仍可能显示脸和下颌，定位线按实际切面绘制，不能缩短线条伪装切片范围。
 Localizer 保留固定参考点、方向和首末像素物理范围；粗网格按通用定位图规则细化，
@@ -819,7 +817,7 @@ Localizer 保留固定参考点、方向和首末像素物理范围；粗网格�
 `report.json` 是每次任务的固定完成标记，顶层返回布尔值 `Success`、文本 `Message`、
 `SlicePart`、`StudyType`、数值类型的 `ScanThickness` 和 `PlaneList`。成功时
 `Success=true`，返回实际生成的切片结果；全部请求区间有效时 `Message` 为空，
-部分脊柱椎间区间因标签或几何不足被跳过时，`Message` 说明跳过的区间及原因。
+部分脊柱椎间区间因标签或几何不足被跳过时，`Message` 说明跳过的区间及原因。如果只请求椎间隙且所有区间都被跳过，当前也可能返回 `Success=true`，所有窗位的 `RegionList` 均为空。详见[交付报告的空计划边界](docs/superpowers/architecture/2026-10-08-交付报告与响应契约设计.md#交付-reportjson)。
 参数解析、预检或任一处理阶段失败
 时仍会原子写入该文件，`Success=false`、`Message` 为错误信息、`PlaneList` 为空。
 每个成功状位配置保留调用方原始传入的 `SliceThickness`、`SliceSpacing`、
@@ -831,8 +829,8 @@ Localizer 保留固定参考点、方向和首末像素物理范围；粗网格�
 采样计算、调试记录及 DICOM 参数保留原精度。
 
 上述保证覆盖 Python 能捕获的参数、预检、处理异常和主动中断。`kill -9`、原生库崩溃、
-OOM 强制终止或整机掉电不会给进程执行写文件的机会；生产执行服务必须在进程外等待
-Python 退出，发现 `report.json` 缺失或损坏时原子补写 `Success=false` 的兜底报告。
+OOM 强制终止或整机掉电可能导致报告缺失。进程退出后，当前 Worker 将无报告的“正在切割”任务恢复为“未切割”，
+已存在但无法解析的报告则记为切割失败。当前实现与磁盘兜底报告的设计要求有差异，见[交付报告设计](docs/superpowers/architecture/2026-10-08-交付报告与响应契约设计.md#worker-如何处理报告)。
 正式 DICOM 在临时文件中完成层厚、层间距校正后再原子发布，并统一使用
 `ISO_IR 192` UTF-8 字符集，保证中文患者及检查信息可被标准读取器正确解码。
 
@@ -1032,15 +1030,12 @@ DICOM 的 `SliceThickness` 和 `SpacingBetweenSlices`，确保查看器读取到
 
 ### 输出目录安全
 
-请求和环境预检通过后，程序会清理 `-o/` 中旧的业务结果，并重新执行第三阶段及后续阶段。
+请求和环境预检通过后，程序会清理 `-o/` 中旧的业务结果，默认从第三阶段起重新计算。启用跨序列复用且完整命中时，会恢复校正、定位、解剖和规划结果，用缓存的 HU 重新生成当前请求的 DICOM 并校验报告。
 同一输出目录不可同时执行多个任务；C# Worker 按规范化后的输出路径互斥，CLI 调用方
-须自行保证目录独占。同序列任务使用不同输出目录时可并行，共享的第一、二阶段缓存仍受各自写锁保护。
+须自行保证目录独占。Worker 对同序列先运行一个任务，已有终态记录、对应进程已退出且正式缓存就绪后，其他独立输出才可并发。共享缓存写锁和正式缓存判定见[缓存设计](docs/superpowers/architecture/2026-10-08-预处理与分割缓存设计.md)。
 `-c/nifti/` 和 `-c/<model_id>/segmentation/` 属于持久化阶段缓存，不会被 `-o` 清理。
-`report.json`、`manifest.json`（调试模式）、调试 NIfTI、调试元数据、`Localizer.png`、
-测试文件和 `log/` 均继续写入 `-o/`。
-只有 `debug_file_enabled=true` 时才生成并保留 `manifest.json`、调试 NIfTI、调试元数据、
-`Localizer.png` 以及成功任务的中间现场。`debug_log_file_enabled` 控制
-普通 `log/DebugLog.txt` 明细，不影响调试影像。低频调用栈由独立的
+`report.json` 和 `log/` 写入 `-o/`。`debug_file_enabled=true` 时，程序会在 `-o/` 写入 `manifest.json` 和适用的调试影像、定位及规划元数据、`Localizer.png`。第一阶段的 `metadata/dicom_metadata.json` 随原始体数据写入 `-c/`，未指定缓存时才写入 `-o/`。
+成功时，`debug_file_enabled` 或 `pipeline.keep_intermediate_on_success` 开启即保留已登记的输出中间目录；失败时按 `pipeline.keep_intermediate_on_failure` 保留。`debug_log_file_enabled` 控制 `log/DebugLog.txt` 的普通明细和容量诊断。低频调用栈由独立的
 `stack_dump_interval_seconds` 控制，也写入同一文件。`-c` 下的第一、二阶段缓存不会因输出清理删除。
 metadata 中的调试 NIfTI 只保留第五阶段
 生成的标签、椎体主体和椎体四棱柱三张掩膜，写出时会在 DebugLog 中逐文件记录完整

@@ -1,11 +1,20 @@
 # AutoPrintFilm 项目协作约定
 
-本文件适用于整个仓库，包括 Python 影像流水线和 `服务端/` 下调用它的 C# Worker。
+日常开发、文档审阅和验证以 Python 影像流水线、配置、脚本及测试为主。`服务端/` 仅供参考。当任务确实涉及外部调用参数或报告兼容性时，按需查对应接口；服务端内部实现的审阅和修改以用户明确提出的需求为准。
 
-## 开始修改前
+## 每次对话的开发目录和分支
+
+- 开发或修复前先确认仓库和分支。工作区有并列的 `dev/` 和 `test/` 时，一律进入 `dev/` 开发仓库。用 `git rev-parse --show-toplevel`、`git status --short --branch` 和 `git branch -a` 核对位置、未提交改动及分支。
+- 在开发仓库中优先使用名为 `dev` 的分支。如果仅项目远端有同名分支，检出跟踪它的本地 `dev` 再开发。没有 `dev` 且只有一个本地分支时，直接使用该分支。本机当前是 `dev/` 仓库的 `main`，`origin/codex/dev` 与 `origin/dev` 是不同分支。
+- `test` 分支和 `test/` 验收仓库均禁止直接开发。若没有 `dev` 且有多个本地分支，或唯一分支是 `test`，先确认开发目标。切换分支时保留已有工作区改动。
+- 日常修改、暂存和提交都在开发仓库完成。本机从 `dev/` 执行默认 `git push` 会更新 `test/`。仅在用户要求送测、验收或发布时，按[本地送测与发布指南](docs/local-git-workflow.md)执行对应步骤。
+
+## 每次接到需求时
 
 - 查找业务规则时，从[设计文档总索引](docs/superpowers/README.md)进入，先读对应目录的 README，再按它的阅读顺序打开与任务直接相关的 1～3 份设计。跨阶段、请求或报告问题查[架构索引](docs/superpowers/architecture/README.md)。单模块问题按下表定位。
 - 确认当前行为时，依次核对运行时代码与实际配置、直接验证该行为的自动测试、当前设计、尚未完成的计划。追溯旧行为或迁移原因时再查[归档索引](docs/superpowers/archive/README.md)。归档计划里的复选框只记录当时的工作。
+- 每次新对话或收到后续需求，都主动按上述入口读取与任务相关的当前文档，沿用其中已确认的要求，无需用户重述。实施前如发现差异，简要指出依据、原要求、本次新增或调整的内容及影响。意图明确就继续；只有冲突会影响结果且无法据现有信息判断时，才询问具体取舍。
+- 本轮确认的长期业务要求或变更，同轮写回对应的当前设计，必要时更新目录索引。长期协作约定写入本文件，便于后续对话读取。
 
 | 修改内容 | 优先阅读 |
 | --- | --- |
@@ -19,14 +28,22 @@
 | 跨序列缓存复用、部署、容量诊断 | [缓存复用](docs/series-reuse.md)、[生产部署](docs/production.md)、[主机诊断](docs/host-diagnostics.md) |
 | Ubuntu 24.04 现场装机、GPU 排障或发布验收 | [外部推理环境指南](docs/01_nnUNet_推理环境部署指南.docx)、[便携包部署指南](docs/02_AutoPrintFilm_便携式发布包部署指南.docx)。安装版本和路径对应指南所述现场，所需模型按目标版本的部位配置核对。 |
 
+## 用 Superpowers 记录设计和实施计划
+
+- 每次开始新需求或开发任务，主动使用 Superpowers 的 `brainstorming`，先按上表读当前设计，再核对新需求与既有规则的差异。编码前将已明确的目标、行为变化和验收条件写入对应中文设计。小改动直接更新原文；新主题按[文档落位规则](docs/superpowers/README.md#新文档落位规则)建档。
+- 设计明确后，用 `writing-plans` 记录实施步骤、涉及文件和验证方式。多步开发的计划写入 `docs/superpowers/plans/`，已有同一需求的计划就接着更新。单步改动在对应设计里记录改动与验证即可。
+- 实施结束时按实际代码、配置和验证结果更新当前设计，按下文规则归档已完成的独立计划。用户已经确认的要求直接沿用；有影响结果且尚未解决的取舍才请用户决定。
+- 使用技能时遵守本项目的开发目录、分支、送测和文档落位约定。新对话中若技能暂未加载，仍按本节完成读文档、写设计和记录验证。
+
 ## 修改代码和配置
 
 - 默认流水线按前处理、分割、空间校正、标签定位、解剖分析、切片规划、图像重建、校验与报告八阶段运行。改阶段输入输出时，从 [Pipeline](src/core/pipeline.py) 跟到生产和消费该结果的阶段，同时核对阶段结果契约和测试。
 - 调整部位、模型或切法时，统一修改 `src/config/slice_part_config.json`。先定义标签别名，检查模型规则覆盖所需扫描层厚且闭区间无重叠。分别配置回正输入 `localization.pose` 和具名区域 `localization.regions`，再由 `slice_rules` 引用区域。字段和配套校验见[部位配置说明](src/config/README.md)。
 - 应用依赖与外部推理环境分别维护。nnUNet、PyTorch、CUDA 和模型由外部环境提供。改推理调用时核对 `src/config/nnuNet_config.json` 和外部适配脚本；改发布流程时用 `./dev build` 验证外置配置和随包适配脚本。
 - 运行 CLI 或病例回归时，为每个并行任务分配独占的 `-o` 输出目录。预检成功后会清理该目录的旧业务结果。第一、二阶段持久缓存位于 `-c`，共享缓存时保留写锁和等待后复查逻辑。
-- 改跨序列复用时，由 Worker 传入同一检查的母目录，Python 核验影像体素、物理几何和相应缓存的适用条件。命中后仍按当前请求生成最终 DICOM、UID、源影像引用和报告。
-- 调整交付或服务调用时，一起核对 [Python 报告](src/core/delivery_report.py) 和 [C# Worker](服务端/Apps/ElincloudAISliceServer.AISliceDicomService/AISliceDicomWorker.cs)。`report.json` 原子发布，失败报告包含 `Success=false`、错误消息和空 `PlaneList`。改 DICOM 写出时保留 SimpleITK/GDCM 的进程内串行写盘保护和第八阶段对最终文件的校验。
+- 改跨序列复用时，按请求中的同一检查母目录核验影像体素、物理几何和相应缓存的适用条件。命中后仍按当前请求生成最终 DICOM、UID、源影像引用和报告。
+- 调整交付时，核对[报告写入](src/core/delivery_report.py)、[第八阶段校验](src/stages/stage_reporting.py)和相应测试。`report.json` 原子发布，失败报告包含 `Success=false`、错误消息和空 `PlaneList`。改 DICOM 写出时保留 SimpleITK/GDCM 的进程内串行写盘保护和第八阶段对最终文件的校验。
+- 文档写到模型 ID、时限或设备时，先用部位和扫描层厚匹配 `slice_part_config.json`，再查命中 ID 在 `nnuNet_config.json` 中的覆盖值。区分仓库配置、内建兜底和现场实测值；完整映射维护在[部位配置说明](src/config/README.md#model_rules)。
 
 ## 验证变更
 
@@ -34,7 +51,7 @@
 
 - 修改部位配置后，用项目 Python 执行 `python -m json.tool src/config/slice_part_config.json` 和 `python -c "from src.config import load_slice_part_config; load_slice_part_config()"`，分别检查 JSON 语法和业务规则。相关回归可运行 `bash scripts/test.sh tests/test_config_loader.py tests/test_segmentation_model_matching.py`。
 - 修改业务行为时补齐对应回归。Linux/macOS 用 `bash scripts/test.sh`，Windows 用 `.\scripts\test.ps1`，均可追加 pytest 文件或用例参数。检查文档与实现的一致性可运行 `bash scripts/test.sh tests/test_documentation_consistency.py`。
-- 核对批量病例参数时先用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
+- 核对批量病例参数时先用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。预演要求脚本清单中的输入目录存在；缺目录会跳过对应命令，并以 1 退出。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
 - 验证重建优化时，基线和修改版使用相同的原图、分割结果和请求，分别写入独立目录。用 `python -m scripts.compare_results 基准结果目录 待比较结果目录` 比较交付报告，再核对 DICOM 数量、解码像素、位置、方向、间距和层厚。测阶段耗时时关闭 profiler，并保持缓存状态一致。
 - 验证外部推理环境时，使用新输出和空缓存，确认本次确实执行了分割。验证方案 6 的 GPU 输入重采样时，在配置的外部解释器中运行指南的 CuPy 三次插值检查，再从本次 nnUNet 日志核对实际后端。`identity` 表示本例无需改变尺寸。
 - 复现完整 [CI 检查](.github/workflows/ci.yml)时，在已激活的项目环境中依次运行以下命令。修改批量脚本时另运行 `bash -n scripts/batch_test_plan.sh`。

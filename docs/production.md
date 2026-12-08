@@ -90,7 +90,7 @@ tar -xzf AutoPrintFilm-linux-x64.tar.gz -C /home/peng/03_data/production && \
 
 ## 4. 更新 Worker 并保存服务配置
 
-支持 `ExecutablePath` 的 .NET Worker 在该字段非空时直接启动程序，**不添加 `main.py` 参数**；未设置时继续使用原来的 `PythonExecutablePath` + `MainScriptPath` 方式。
+当前 Worker 的 `ExecutablePath` 必填，指向服务账号可执行的 AutoPrintFilm 程序。初始化会检查字段非空且文件存在；启动时直接向该程序传递切片参数。只配置旧的 Python 路径和主脚本会导致初始化失败。
 
 按实际程序位置合并服务配置中的 `ExecutablePath`。例如：
 
@@ -118,7 +118,7 @@ dotnet publish \
 按实际 Worker 的安装位置发布产物，保留旧二进制供回退。Worker 相关源码位于仓库的
 `服务端/`；修改该目录不等于已经更新生产服务，需按实际服务端构建、发布流程同步。
 
-Worker 从数据库 **`AIDicomSliceConfig.AIDicomSlice`** 读取完整配置 JSON。先备份原对象，再合并 `ExecutablePath`，保留 `WindowPresets`、`BodyPartMappings`、`SliceRuleConfigInfos`、并发配置及其他字段。**不能把上面只有一个字段的小 JSON 当作完整配置提交。** 旧 Python/主脚本字段可以保留；新 Worker 在 `ExecutablePath` 非空时优先使用直接程序模式。
+Worker 从数据库 **`AIDicomSliceConfig.AIDicomSlice`** 读取完整配置 JSON。先备份原对象，再合并 `ExecutablePath`，保留 `SliceRuleConfigInfos`、`MaxConcurrentCount` 及其他原有字段。上面的小 JSON 只示意要合并的字段。窗位 `WindowPresets` 和部位映射 `BodyPartMappings` 由 Worker 按医院代码从 `AIDicomSlicePresetConfig.AIDicomSlicePreset` 读取。
 
 腹部的服务端默认规则已增加 CT × 上腹部/下腹部/全腹部 × 横/冠/矢状位 × MPR，
 区域均为 `Default`。`Initialize()` 仅在 `SliceRuleConfigInfos` 为空时写默认值；

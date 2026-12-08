@@ -1069,6 +1069,8 @@ fail-fast 被跳过的后续阶段。默认主链中的
 
 ## 运行测试
 
+开发目录送测、测试目录验收后推送 GitHub 的操作见[本地单分支送测与发布指南](docs/local-git-workflow.md)。
+
 Linux / macOS：
 
 ```bash

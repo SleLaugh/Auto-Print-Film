@@ -21,9 +21,9 @@
         "315": 180.0
     },
     "inference_max_retries": 1,
-    "nnUNet_results": "/home/peng/03_data/00_nnUnet/model/nnUNet_results",
+    "nnUNet_results": "/data/Projet_Data/nnunet/modules",
     "nnUNet_predict_command": "src/inference/nnunet_gpu_export.py",
-    "nnUNet_python": "/home/peng/opt/fsl/bin/python",
+    "nnUNet_python": "/opt/nnunet/venv/bin/python",
     "pipeline": {
         "series_reuse_enabled": false
     }

@@ -463,7 +463,7 @@ class SegmentationStage(BaseStage):
         模型配置示例：
             [
                 {
-                    "scan_thickness_range_mm": {"min": 0.0, "max": 1.5},
+                    "scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
                     "model_id": 292
                 }
             ]

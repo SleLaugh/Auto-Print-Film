@@ -102,7 +102,7 @@
   排障时一并收集这两份原始日志。
 - 外部请求信息统一使用 `SlicePart`、`StudyType`、`ScanThickness`；扫描厚度是必填
   毫米数值，第二阶段按 `slice_part_config.json` 中包含上下边界的区间选择模型，
-  不再使用扫描厚度档位枚举。
+  当前各 CT 部位在连续 `0.1–5.0 mm` 内使用各自的主模型。
 - `slice_part_config.json` 是切割部位启用状态、模型区间、定位区域、允许切法和范围扩展的
   唯一配置源；`nnuNet_config.json` 保存 nnUNet 全局默认运行参数、模型根目录和外部入口。命中的
   `model_rules` 可用 `configuration`、`fold`、`plans` 分别覆盖 `_configuration`、

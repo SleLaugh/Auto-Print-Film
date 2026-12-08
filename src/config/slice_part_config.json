@@ -43,7 +43,7 @@
         "左膝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.0, "max": 3.0}, "model_id": 947}]
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 947}]
             },
             "localization": {
                 "pose": {"method": "knee", "labels": ["femur_left", "patella", "tibia", "fibula"]},
@@ -75,7 +75,7 @@
         "右膝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.0, "max": 3.0}, "model_id": 947}]
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 947}]
             },
             "localization": {
                 "pose": {"method": "knee", "labels": ["femur_right", "patella", "tibia", "fibula"]},
@@ -109,16 +109,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 901
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -177,16 +169,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -299,16 +283,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -389,16 +365,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -509,16 +477,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -599,16 +559,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -689,7 +641,7 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 903
                     }
                 ]
@@ -752,16 +704,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 292
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -775,16 +719,8 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 902
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-                        "model_id": 297
-                    },
-                    {
-                        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-                        "model_id": 298
                     }
                 ]
             },
@@ -849,7 +785,7 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 6.0 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 701,
                         "configuration": "3d_fullres",
                         "input_orientation": "RAS",
@@ -919,7 +855,7 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 6.0 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 701,
                         "configuration": "3d_fullres",
                         "input_orientation": "RAS",
@@ -989,7 +925,7 @@
             "model_rules": {
                 "CT": [
                     {
-                        "scan_thickness_range_mm": { "min": 0.0, "max": 6.0 },
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
                         "model_id": 701,
                         "configuration": "3d_fullres",
                         "input_orientation": "RAS",

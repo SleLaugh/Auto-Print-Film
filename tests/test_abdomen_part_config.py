@@ -92,9 +92,9 @@ class AbdomenPartConfigTest(unittest.TestCase):
                 with self.assertRaises(CapabilityError):
                     self.registry.validate(abdomen_request(part, study_type="MR"))
 
-    def test_model_701_covers_continuous_zero_to_six_mm_and_overrides_global_runtime(self):
+    def test_model_701_covers_configured_range_and_overrides_global_runtime(self):
         for part in ABDOMEN_PARTS:
-            for thickness in (0.0, 1.5, 1.55, 1.6, 4.55, 6.0):
+            for thickness in (0.1, 1.5, 1.55, 1.6, 4.55, 5.0):
                 with self.subTest(part=part.value, thickness=thickness):
                     model = self.stage._match_model(part.value, "CT", thickness)
                     self.assertEqual(model["model_id"], 701)
@@ -104,7 +104,7 @@ class AbdomenPartConfigTest(unittest.TestCase):
 
     def test_model_selection_rejects_out_of_range_or_unconfigured_studies(self):
         for part in ABDOMEN_PARTS:
-            for thickness in (6.01, 10.0):
+            for thickness in (0.0, 0.099, 5.001, 10.0):
                 with self.subTest(part=part.value, thickness=thickness):
                     with self.assertRaisesRegex(ValueError, "未找到匹配"):
                         self.stage._match_model(part.value, "CT", thickness)

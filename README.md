@@ -121,8 +121,8 @@ src/config/nnuNet_config.json
 ```
 
 `export_resampling_device_by_model` 的键为模型 ID 字符串，值只能是 `cpu` 或 `gpu`。
-当前薄层脊柱模型 `292`、颅脑 `901`、髋骨 `902`、肺部 `903` 均配置为 GPU 重采样；
-中厚层模型 `297`、`298` 和腹部模型 `701` 未列出，默认 CPU。`315` 仍保留 GPU 配置，但当前切割部位规则
+当前脊柱模型 `292`、颅脑 `901`、髋骨 `902`、肺部 `903` 均配置为 GPU 重采样；
+膝关节模型 `947` 和腹部模型 `701` 未列出，默认 CPU。`315` 仍保留 GPU 配置，但当前切割部位规则
 没有使用它。完整层厚对应关系见[模型选择表](src/config/README.md#model_rules)。
 若要让某个模型使用 CPU，将对应值改为 `cpu`，例如 `"903": "cpu"`；其他模型也可按
 同样方式添加。应用按本次实际选中的正整数模型 ID 精确匹配。
@@ -295,19 +295,11 @@ Windows 示例：
   "model_rules": {
     "CT": [
       {
-        "scan_thickness_range_mm": { "min": 0.0, "max": 1.5 },
+        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
         "model_id": 123,
         "configuration": "3d_lowres",
         "fold": "all",
         "plans": "nnUNetPlans_Custom"
-      },
-      {
-        "scan_thickness_range_mm": { "min": 1.6, "max": 4.5 },
-        "model_id": 297
-      },
-      {
-        "scan_thickness_range_mm": { "min": 4.6, "max": 6.0 },
-        "model_id": 298
       }
     ]
   }
@@ -320,8 +312,7 @@ Windows 示例：
 | `fold` | `_fold` | `-f` |
 | `plans` | `_plans` | `-p` |
 
-三个字段独立覆盖：示例模型 `123` 使用自己的 `3d_lowres / all / nnUNetPlans_Custom`，
-`297`、`298` 使用全局默认；若只填写 `configuration`，`fold` 和 `plans` 仍继承默认。
+三个字段独立覆盖：示例模型 `123` 使用自己的 `3d_lowres / all / nnUNetPlans_Custom`。若只填写 `configuration`，`fold` 和 `plans` 仍继承默认。
 全局也未填写时，内建默认分别为 `3d_fullres`、`0`、`nnUNetPlans`。
 `plans` 是训练计划名称，方案内容保存在模型目录的 `plans.json`；`fold=all` 加载
 单独训练的 `fold_all/checkpoint_final.pth`，不表示自动合并所有数字 fold。
@@ -344,10 +335,9 @@ nnUNet_results/
 该文件同时管理切割部位是否启用、模型规则、回正输入、定位区域、允许的状位与切法、范围扩展以及
 定位图状位；
 新增或调整切割部位时不再同步修改其他配置文件。`nnuNet_config.json` 只保存推理参数
-以及模型根目录、外部推理入口。当前已启用的脊柱、颅脑和髋骨按 `0-1.5mm`、`1.6-4.5mm`、`4.6-6mm`
-分别选择对应的薄层、3mm、6mm 模型；薄层脊柱使用 `292`、颅脑使用 `901`、髋骨使用
-`902`，中厚层分别使用 `297`、`298`。肺部目前只有 `0-1.5mm` 的模型 `903`。
-上腹部、下腹部、全腹部使用 `701`，连续匹配 `0–6 mm`，固定 `3d_fullres`、`fold=0`，
+以及模型根目录、外部推理入口。所有已启用 CT 部位均按输入扫描层厚 `0.1–5.0 mm` 连续闭区间
+使用各自主模型：脊柱 `292`、颅脑 `901`、髋骨 `902`、肺部 `903`、左右膝 `947`、腹部 `701`。
+低于 0.1 mm 或高于 5.0 mm 时无匹配模型。腹部模型固定 `3d_fullres`、`fold=0`，
 `input_orientation=RAS` 按该模型训练约定重排临时推理输入，再将分割恢复到原 CT 网格；
 此无插值步骤与解剖回正不同，原 CT 和其他模型输入不变，旧缓存须通过方向标记检查。
 该区间是路由准入范围，不代表已验证模型在所有层厚下的分割质量。外部厚度未命中
@@ -711,16 +701,16 @@ GDCM写盘后设置 `RescaleSlope=窗宽/65535`、`RescaleIntercept=窗位-窗�
 
 VRT 暂定 14 种渲染方式，名称、服务端选型值、请求枚举和示例文件主名统一使用中文，各部位共用。当前可执行「骨骼灰度」，其余方式可查看示例并记录选型。请求只接受清单中的中文枚举值，报告和输出目录使用同名中文。[渲染方式与示例图](docs/superpowers/modules/viewer/VRT渲染方案/README.md) · [Web 清单](docs/superpowers/modules/viewer/VRT渲染方案/catalog.json)
 
-例如，同次生成横状位骨窗和一圈 12 张 VRT 视图可传入：
+左膝调试示例使用 1 mm 源序列，传入 `--slice_part 左膝关节 --scan_thickness 1.0`，并将下列数组作为 `--plane_configs`。横状位骨窗 MPR 的输出层厚、层间距均为 3 mm，张数传 0 表示按覆盖范围计算。冠状位骨骼灰度 VRT 输出 12 张旋转图。
 
 ```json
 [
-  {"Plane":"横状位","SliceType":"MPR","SliceThickness":1,"WindowPresets":["骨窗"]},
-  {"Plane":"横状位","SliceType":"VRT","SliceImageCount":12,"RenderMode":"骨骼灰度"}
+  {"Plane":"横状位","SliceType":"MPR","SliceThickness":3,"SliceSpacing":3,"SliceImageCount":0,"WindowPresets":["骨窗"]},
+  {"Plane":"冠状位","SliceType":"VRT","RenderMode":"骨骼灰度","SliceImageCount":12}
 ]
 ```
 
-本例的横状位 VRT 从目标前方观察，随后绕回正后的头脚轴每次转 30°。左右膝还支持冠状位和矢状位 VRT，分别绕后向和左向轴从头侧起拍。三个状位共用同侧膝关节解剖标志点。定位图单列。两组输出共用同侧清理后的 CT 和解剖坐标。详见[膝关节试点设计](docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md)。
+本例的冠状位 VRT 从头侧观察，绕回正后的后向轴每次转 30°。左右膝也支持横状位和矢状位 VRT，分别绕头向轴和左向轴旋转。三个状位共用同侧膝关节解剖标志点。定位图单列。两组输出共用同侧清理后的 CT 和解剖坐标。详见[膝关节试点设计](docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md)。
 
 原独立切割部位 `脊柱` 更名为 `胸腰椎`：`SlicePart=胸腰椎` 使用 `C7`–`S1`
 整体范围，包含 C7、T1–T12、L1–L5、S1，共 19 个椎体。新增 `SlicePart=全脊柱`

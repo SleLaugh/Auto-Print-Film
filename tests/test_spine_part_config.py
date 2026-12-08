@@ -158,21 +158,14 @@ class SpinePartConfigTest(unittest.TestCase):
 
     def test_spine_model_selection_respects_all_interval_boundaries(self):
         for slice_part in ("胸腰椎", "全脊柱"):
-            for thickness, expected_model in (
-                (0.0, 292),
-                (1.5, 292),
-                (1.6, 297),
-                (4.5, 297),
-                (4.6, 298),
-                (6.0, 298),
-            ):
+            for thickness in (0.1, 1.55, 3.0, 4.55, 5.0):
                 with self.subTest(slice_part=slice_part, thickness=thickness):
                     model = self.stage._match_model(slice_part, "CT", thickness)
-                    self.assertEqual(model["model_id"], expected_model)
+                    self.assertEqual(model["model_id"], 292)
 
     def test_spine_model_selection_rejects_unconfigured_thicknesses(self):
         for slice_part in ("胸腰椎", "全脊柱"):
-            for thickness in (1.55, 4.55, 6.1):
+            for thickness in (0.0, 0.099, 5.001):
                 with self.subTest(slice_part=slice_part, thickness=thickness):
                     with self.assertRaisesRegex(ValueError, "未找到匹配"):
                         self.stage._match_model(slice_part, "CT", thickness)

@@ -29,46 +29,35 @@ class SegmentationModelMatchingTest(unittest.TestCase):
         })
         cls.stage = SegmentationStage({"slice_part_config": cls.config})
 
-    def test_lumbar_boundaries_select_expected_models(self):
-        cases = (
-            (0.0, 29222),
-            (1.5, 29222),
-            (1.6, 297),
-            (4.5, 297),
-            (4.6, 298),
-            (6.0, 298),
-        )
+    def test_enabled_ct_parts_use_their_primary_model_across_the_entire_range(self):
+        primary = {
+            "颅脑": 901, "颈椎": 292, "胸椎": 292, "腰椎": 292, "胸腰椎": 292, "全脊柱": 292,
+            "髋骨": 902, "肺部": 903, "左膝关节": 947, "右膝关节": 947,
+            "上腹部": 701, "下腹部": 701, "全腹部": 701,
+        }
+        self.assertEqual(set(primary), {
+            name for name, part in self.config["slice_parts"].items() if part["enabled"]
+        })
+        stage = SegmentationStage()
+        for part, model_id in primary.items():
+            for thickness in (0.1, 1.5, 1.55, 1.6, 3.0, 4.5, 4.55, 4.6, 5.0):
+                with self.subTest(part=part, thickness=thickness):
+                    model = stage._match_model(part, "CT", thickness)
+                    self.assertEqual(model["model_id"], model_id)
+                    self.assertEqual((model["min_scan_thickness"], model["max_scan_thickness"]), (0.1, 5.0))
+            for thickness in (0, 0.09999, 5.00001, 6.0):
+                with self.subTest(part=part, thickness=thickness):
+                    with self.assertRaisesRegex(ValueError, "未找到匹配"):
+                        stage._match_model(part, "CT", thickness)
 
-        for thickness, expected_model in cases:
+    def test_custom_lumbar_model_inherits_the_whole_configured_range(self):
+        for thickness in (0.1, 3.0, 5.0):
             with self.subTest(thickness=thickness):
                 model = self.stage._match_model("腰椎", "CT", thickness)
-                self.assertEqual(model["model_id"], expected_model)
-                if expected_model == 29222:
-                    self.assertEqual(model["configuration"], "3d_lowres")
-                    self.assertEqual(model["fold"], "all")
-                    self.assertEqual(model["plans"], "nnUNetPlans_Lowres3mm")
-                self.assertGreaterEqual(
-                    thickness,
-                    model["min_scan_thickness"],
-                )
-                self.assertLessEqual(
-                    thickness,
-                    model["max_scan_thickness"],
-                )
-
-    def test_unconfigured_thickness_gap_fails_explicitly(self):
-        for thickness in (1.55, 4.55, 6.1):
-            with self.subTest(thickness=thickness):
-                with self.assertRaisesRegex(ValueError, "未找到匹配"):
-                    self.stage._match_model("腰椎", "CT", thickness)
-
-    def test_lung_only_supports_existing_thin_slice_model(self):
-        self.assertEqual(
-            self.stage._match_model("肺部", "CT", 1.5)["model_id"],
-            903,
-        )
-        with self.assertRaisesRegex(ValueError, "未找到匹配"):
-            self.stage._match_model("肺部", "CT", 1.6)
+                self.assertEqual(model["model_id"], 29222)
+                self.assertEqual(model["configuration"], "3d_lowres")
+                self.assertEqual(model["fold"], "all")
+                self.assertEqual(model["plans"], "nnUNetPlans_Lowres3mm")
 
     def test_config_no_longer_contains_scan_thickness_categories(self):
         for part in self.config["slice_parts"].values():
@@ -76,6 +65,17 @@ class SegmentationModelMatchingTest(unittest.TestCase):
                 for mapper in mappings:
                     self.assertNotIn("scan_thickness", mapper)
                     self.assertIn("scan_thickness_range_mm", mapper)
+
+    def test_custom_model_ranges_preserve_gaps_and_closed_endpoints(self):
+        mappings = [
+            {"scan_thickness_range_mm": {"min": 0.1, "max": 1.5}, "model_id": 1},
+            {"scan_thickness_range_mm": {"min": 1.6, "max": 5.0}, "model_id": 2},
+        ]
+        for thickness, model_id in ((1.5, 1), (1.6, 2)):
+            model = SegmentationStage._match_model_mapping(mappings, thickness)
+            self.assertEqual(model["model_id"], model_id)
+        with self.assertRaisesRegex(ValueError, "未找到匹配"):
+            SegmentationStage._match_model_mapping(mappings, 1.55)
 
     def test_overlapping_ranges_fail_instead_of_picking_first(self):
         mappings = [

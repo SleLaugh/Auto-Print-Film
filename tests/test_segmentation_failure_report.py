@@ -249,13 +249,13 @@ class SegmentationFailureReportTest(unittest.TestCase):
             )
             request = Request("/tmp/dicom", temp_dir, scan_thickness=5.0)
             with patch("src.stages.stage_segmentation.run_inference_process") as run:
-                run.return_value = subprocess.CompletedProcess([], 1, "", self.missing_trace(298))
+                run.return_value = subprocess.CompletedProcess([], 1, "", self.missing_trace(292))
                 response = pipeline.run(request)
             report = json.loads((Path(temp_dir) / "report.json").read_text(encoding="utf-8"))
             self.assertFalse(response.success)
             self.assertFalse(report["Success"])
             self.assertEqual(report["PlaneList"], [])
-            self.assertIn("未找到模型 298", report["Message"])
+            self.assertIn("未找到模型 292", report["Message"])
             self.assertIn("nnUNet_results=/models/results", report["Message"])
             self.assertNotIn("Traceback", report["Message"])
 

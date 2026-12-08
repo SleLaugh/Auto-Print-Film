@@ -65,14 +65,19 @@ def test_production_parts_keep_models_pose_and_capabilities(migrated_config, par
     legacy = _PRODUCTION["slice_parts"][part_name]
     migrated = migrated_config["slice_parts"][part_name]
     assert migrated["enabled"] == legacy["enabled"]
-    assert migrated["model_rules"] == legacy["model_rules"]
+    # 当前路由保留原主模型及推理参数，各层厚共用同一主模型。
+    assert migrated["model_rules"] == {
+        study: [{**rules[0], "scan_thickness_range_mm": {"min": 0.1, "max": 5.0}}]
+        for study, rules in legacy["model_rules"].items()
+    }
     assert set(migrated["slice_rules"]) == set(legacy["slice_rules"])
     for plane in legacy["slice_rules"]:
         assert set(migrated["slice_rules"][plane]) == set(legacy["slice_rules"][plane])
     old_localization, new_localization = legacy["localization"], migrated["localization"]
     assert new_localization.get("spine_cpr") == old_localization.get("spine_cpr")
     if not legacy["enabled"]:
-        assert migrated == legacy
+        assert new_localization == old_localization
+        assert migrated["slice_rules"] == legacy["slice_rules"]
         return
 
     default = old_localization["regions"]["default"]

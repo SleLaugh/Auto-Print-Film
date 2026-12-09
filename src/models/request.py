@@ -384,8 +384,8 @@ class Request:
                 except ValueError as exc:
                     return False, str(exc)
                 if (plane_config.slice_thickness is not None or plane_config.slice_spacing is not None
-                        or plane_config.fill_percent or plane_config.window_presets):
-                    return False, "VRT 请只提供视角数量和渲染方式，移除层厚、层间距、窗位及取景比例"
+                        or plane_config.window_presets):
+                    return False, "VRT 请移除层厚、层间距和窗位"
                 continue
             if plane_config.render_mode is not None:
                 return False, "RenderMode 仅适用于 VRT"

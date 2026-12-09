@@ -24,6 +24,10 @@ class SlicePartEnum(Enum):
     全腹部 = "全腹部"
 
 
+# 已接入的四肢切割部位。左右前缀或启用标准解剖显示本身都不能决定定位图居中。
+LIMB_SLICE_PARTS = frozenset({SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value})
+
+
 class StudyTypeEnum(Enum):
     """检查类型枚举"""
     CT = "CT"

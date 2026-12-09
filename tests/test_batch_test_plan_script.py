@@ -1,8 +1,10 @@
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -48,15 +50,25 @@ class BatchTestPlanScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--jobs 必须是正整数", result.stderr)
 
+    @staticmethod
+    def _dry_run_with_case_directories():
+        """只为清单中的输入建空目录，预演应能在没有现场病例的 CI 中验证。"""
+        script = SCRIPT.read_text(encoding="utf-8")
+        cases = script.split("CASES=(\n", 1)[1].split("\n)", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            for entry in shlex.split(cases):
+                (Path(directory) / entry.split("|", 1)[0]).mkdir(exist_ok=True)
+            script, substitutions = re.subn(
+                r"^DICOM_ROOT=.*$", "DICOM_ROOT=" + shlex.quote(directory), script, flags=re.MULTILINE,
+            )
+            assert substitutions == 1
+            return subprocess.run(
+                ["bash", "-c", script, str(SCRIPT), "--dry-run"],
+                cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+
     def test_dry_run_requests_all_three_planes(self):
-        result = subprocess.run(
-            ["bash", str(SCRIPT), "--dry-run"],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        result = self._dry_run_with_case_directories()
 
         self.assertEqual(result.returncode, 0)
         self.assertIn("--plane_configs", result.stdout)
@@ -76,14 +88,7 @@ class BatchTestPlanScriptTest(unittest.TestCase):
         self.assertNotIn("full_plane", result.stdout)
 
     def test_cervical_dry_run_keeps_both_axial_configs(self):
-        result = subprocess.run(
-            ["bash", str(SCRIPT), "--dry-run"],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        result = self._dry_run_with_case_directories()
 
         self.assertEqual(result.returncode, 0)
         command_line = next(
@@ -159,14 +164,7 @@ class BatchTestPlanScriptTest(unittest.TestCase):
         self.assertEqual(mapping[("髋骨", "冠状位")], [("MPR", 5.0, 5.0)])
 
     def test_spine_dry_run_keeps_five_configs_and_separate_full_range_cases(self):
-        result = subprocess.run(
-            ["bash", str(SCRIPT), "--dry-run"],
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        result = self._dry_run_with_case_directories()
 
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = [

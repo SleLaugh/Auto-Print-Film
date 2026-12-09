@@ -233,6 +233,10 @@ def test_thick_localizer_dicom_windows_share_refined_patient_geometry(tmp_path):
                   for directory in result["window_outputs"].values()]
     assert len(localizers) == 2
     first = localizers[0]
+    # 偏心参考决定肺部矢状底图 x=8 的选层，仍交付原 y/z 取样范围和四向。
+    assert (first.Columns, first.Rows) == (48, 481)
+    np.testing.assert_allclose(first.ImagePositionPatient, image.TransformIndexToPhysicalPoint((8, 0, 36)))
+    assert "Stored pixel edges (top/right/bottom/left): H/P/F/A" in first.DerivationDescription
     assert float(first.PixelSpacing[0]) <= 1.0
     assert (first.Columns, first.Rows) == render.background_image.GetSize()
     np.testing.assert_allclose(first.ImagePositionPatient, _patient_geometry(render.background_image)[0])

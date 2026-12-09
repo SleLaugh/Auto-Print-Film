@@ -2563,7 +2563,9 @@ class Stage6SlicePlanningTest(unittest.TestCase):
                     ):
                         if slice_type == "VRT":
                             self.assertIn(plane, {"横状位", "冠状位", "矢状位"})
-                            self.assertEqual(set(rule), {"regions"})
+                            self.assertEqual(set(rule), {
+                                "regions", "first_view_from", "rotation_direction", "localizer_entry",
+                            })
                             name, = rule["regions"]
                             self.assertEqual(part["localization"]["regions"][name]["type"], "whole_range")
                             continue
@@ -2572,11 +2574,10 @@ class Stage6SlicePlanningTest(unittest.TestCase):
                             {"横状位", "矢状位", "冠状位"},
                         )
                         self.assertNotEqual(rule["localizer_plane"], plane)
-        self.assertEqual(
-            config["slice_parts"]["肺部"]["slice_rules"]["横状位"]
-            ["MPR"]["localizer_plane"],
-            "冠状位",
-        )
+        for part_name in ("肺部", "左膝关节", "右膝关节"):
+            with self.subTest(slice_part=part_name):
+                axial_mpr = config["slice_parts"][part_name]["slice_rules"]["横状位"]["MPR"]
+                self.assertEqual(axial_mpr["localizer_plane"], "冠状位")
 
     def test_checked_in_interspace_regions_are_selected_by_slice_rules(self):
         """椎间隙输出名称、顺序和端点统一由区域及切法引用决定。"""

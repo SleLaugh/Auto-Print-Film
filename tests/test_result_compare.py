@@ -73,6 +73,27 @@ class ResultCompareTest(unittest.TestCase):
                 }],
             )
 
+    def test_vrt_file_paths_are_compared_relative_to_each_result_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            left, right = (Path(root) / name for name in ("left", "right"))
+            for directory in (left, right):
+                directory.mkdir()
+                views = directory / "横状位" / "骨骼灰度"
+                region = {
+                    "Path": str(views),
+                    "LocalizerPath": str(views / "Localizer.dcm"),
+                    "LocalizerPreviewPath": str(views / "Localizer.png"),
+                    "PreviewPath": str(views / "预览" / "VRT.dcm"),
+                }
+                report = {"PlaneList": [{"WindowPresetList": [{"RegionList": [region]}]}]}
+                (directory / "report.json").write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(compare_result_reports(left, right), [])
+
+            region["PreviewPath"] = str(views / "其他" / "VRT.dcm")
+            (right / "report.json").write_text(json.dumps(report), encoding="utf-8")
+            difference, = compare_result_reports(left, right)
+            self.assertEqual(difference["right"], "横状位/骨骼灰度/其他/VRT.dcm")
+
 
 if __name__ == "__main__":
     unittest.main()

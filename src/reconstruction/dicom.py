@@ -2,14 +2,19 @@
 
 import threading
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict
 
+import numpy as np
 import pydicom
 import SimpleITK as sitk
 from pydicom.valuerep import format_number_as_ds
 
 from src.models import WindowPreset
+from src.reconstruction.localizer_orientation import (
+    MIN_LABELED_SIDE, annotate_localizer, edge_labels, standard_view_edges,
+)
 from src.reconstruction.windowing import apply_window_to_image
 
 
@@ -60,6 +65,61 @@ _DICOM_CHARSET_CODECS = {
 def target_laterality(slice_part: str | None) -> str:
     """按已选侧部位的左右前缀给派生图标侧；整体部位留空。"""
     return {"左": "L", "右": "R"}.get((slice_part or "")[:1], "")
+
+
+@dataclass(frozen=True)
+class AnatomicalDisplayFrame:
+    """在写盘边界把源 LPS 位置和方向刚性映射到部位标准 LR/AP/SI 坐标。"""
+
+    axes: np.ndarray
+    origin: np.ndarray
+    uid: str
+
+    @classmethod
+    def from_plan(cls, plan, *, uid=None):
+        frame = plan.get("display_anatomical_frame")
+        if frame is None:
+            return None
+
+        def vector(key):
+            return np.array([frame[key][axis] for axis in "xyz"], dtype=float)
+
+        axes = np.array([vector(name) for name in (
+            "left_right_axis", "anterior_posterior_axis", "superior_inferior_axis",
+        )])
+        origin = vector("origin")
+        if (not np.all(np.isfinite(origin))
+                or not np.allclose(axes @ axes.T, np.eye(3), atol=1e-6, rtol=0)
+                or np.linalg.det(axes) < 0):
+            raise ValueError("部位显示坐标必须有有限的原点和右手正交三轴")
+        return cls(axes, origin, uid if uid is not None else new_uid())
+
+    def map_plane(self, position, row, column):
+        """首像素减去部位原点后投影；行列为自由向量，只做旋转。"""
+        return self.axes @ (position - self.origin), self.axes @ row, self.axes @ column
+
+    def derivation(self):
+        return (
+            "Rigid anatomical display frame (left, posterior, superior). "
+            f"Source LPS origin mm: {_format_point(self.origin)}. "
+            "Axes in source LPS: " + "; ".join(_format_point(axis) for axis in self.axes)
+        )
+
+    def localizer_metadata(self, metadata):
+        """将冻结的定位平面与成片置于同一帧，保留背景投影本身的派生说明。"""
+        orientation = np.array(metadata["0020|0037"].split("\\"), dtype=float)
+        position, row, column = self.map_plane(
+            np.array(metadata["0020|0032"].split("\\"), dtype=float),
+            orientation[:3], orientation[3:],
+        )
+        return {
+            **metadata,
+            "0020|0052": self.uid,
+            "0020|0032": _format_point(position),
+            "0020|0037": _format_point((*row, *column)),
+            "0020|1041": _format_number(position @ np.cross(row, column)),
+            "0008|2111": (metadata.get("0008|2111", "") + " " + self.derivation()).strip(),
+        }
 
 
 def read_source_dicom_metadata(source: str | Path) -> Dict[str, str]:
@@ -141,6 +201,7 @@ def write_ct_dicom(
     study_uid: str,
     total_slices: int,
     source_metadata: Dict[str, str] | None = None,
+    display_frame: AnatomicalDisplayFrame | None = None,
 ) -> None:
     """按实际窗宽窗位生成派生显示 CT，像素与标签使用同一组参数。"""
 
@@ -194,17 +255,25 @@ def write_ct_dicom(
         # 同一平面任一点的法向投影相同，避免 SliceLocation 沿用旧中心/法向。
         center = dict(zip("xyz", first_pixel))
 
+    slice_location = _dot(center, normal)
+    if display_frame is not None:
+        first_pixel, row_dir, col_dir = display_frame.map_plane(first_pixel, row_dir, col_dir)
+        slice_location = first_pixel @ np.cross(row_dir, col_dir)
+        image_2d.SetMetaData("0020|0052", display_frame.uid)
+        image_2d.SetMetaData("0008|2111", display_frame.derivation())
+    side = target_laterality(plan.get("slice_part"))
+    part_prefix = f"{plan['slice_part']}-" if side else ""
     image_2d.SetMetaData("0008|0016", "1.2.840.10008.5.1.4.1.1.2")
     image_2d.SetMetaData("0008|0018", new_uid())
     image_2d.SetMetaData("0008|0008", "DERIVED\\SECONDARY")
     image_2d.SetMetaData("0008|0060", "CT")
     image_2d.SetMetaData(
         "0008|103e",
-        f"{plane}-{window.name}-W{window.window_width}-C{window.window_center}-"
+        f"{part_prefix}{plane}-{window.name}-W{window.window_width}-C{window.window_center}-"
         f"{group_name}_{index}_{total_slices}",
     )
     image_2d.SetMetaData("0020|000d", study_uid)
-    if side := target_laterality(plan.get("slice_part")):
+    if side:
         image_2d.SetMetaData("0020|0060", side)
     image_2d.SetMetaData("0020|000e", series_uid)
     image_2d.SetMetaData("0020|0013", str(index))
@@ -229,7 +298,7 @@ def write_ct_dicom(
     image_2d.SetMetaData("0028|0101", "16")
     image_2d.SetMetaData("0028|0102", "15")
     image_2d.SetMetaData("0028|0103", "0")
-    image_2d.SetMetaData("0020|1041", _format_number(_dot(center, normal)))
+    image_2d.SetMetaData("0020|1041", _format_number(slice_location))
     image_2d.SetMetaData("0020|4000", plan_id)
 
     gdcm_temporary_path = _temporary_dicom_path(output_path, "gdcm")
@@ -297,8 +366,17 @@ def _restore_localizer_geometry_tags(
             float(value) for value in orientation.split("\\")
         ]
     # 曲面定位背景只有二维参考网格；保留派生说明，避免被解释为普通冠状切面。
-    if geometry_metadata.get("0008|2111"):
-        dataset.DerivationDescription = geometry_metadata["0008|2111"]
+    stored_axes = np.asarray(dataset.ImageOrientationPatient, dtype=float).reshape(2, 3)
+    stored_edges = edge_labels(*stored_axes)
+    if min(dataset.Rows, dataset.Columns) < MIN_LABELED_SIDE:
+        # 极小矩阵保留原始灰阶和间距，在阅片器序列名中直接展示标准阅片四向。
+        view_edges, _ = standard_view_edges(stored_axes)
+        suffix = f" [Std view top/right/bottom/left: {'/'.join(view_edges)}]"
+        dataset.SeriesDescription = dataset.SeriesDescription[:64 - len(suffix)] + suffix
+    edge_description = f"Stored pixel edges (top/right/bottom/left): {'/'.join(stored_edges)}."
+    dataset.DerivationDescription = " ".join(filter(None, (geometry_metadata.get("0008|2111"), edge_description)))
+    if "0020|1041" in geometry_metadata:
+        dataset.SliceLocation = geometry_metadata["0020|1041"]
     # 定位图含合成定位线，不是定量 CT；背景与白线保留原有显示灰度。
     _set_windowed_pixel_metadata(dataset, window, rescale_type="US")
     temporary_path = _temporary_dicom_path(output_path, "pydicom")
@@ -349,7 +427,14 @@ def write_localizer_dicom(
             "Localizer 缺少必要空间标签: "
             + ", ".join(missing_geometry_tags)
         )
-    image_2d = _extract_singleton_axis(image)
+    reference = extract_localizer_plane(image)
+    annotated = annotate_localizer(
+        sitk.GetArrayViewFromImage(reference), geometry_metadata["0020|0037"], reference.GetSpacing(),
+    )
+    image_2d = sitk.GetImageFromArray(annotated)
+    image_2d.CopyInformation(reference)
+    for tag in reference.GetMetaDataKeys():
+        image_2d.SetMetaData(tag, reference.GetMetaData(tag))
     inherited_metadata = source_metadata or {}
     specific_character_set = str(inherited_metadata.get("0008|0005", ""))
     for tag, value in inherited_metadata.items():
@@ -364,7 +449,8 @@ def write_localizer_dicom(
     image_2d.SetMetaData("0008|0018", new_uid())
     image_2d.SetMetaData("0008|0008", "DERIVED\\SECONDARY\\LOCALIZER")
     image_2d.SetMetaData("0008|0060", "CT")
-    image_2d.SetMetaData("0008|103e", f"Localizer-{window.name}")
+    part_prefix = f"{slice_part}-" if target_laterality(slice_part) else ""
+    image_2d.SetMetaData("0008|103e", f"{part_prefix}Localizer-{window.name}")
     image_2d.SetMetaData("0020|000d", study_uid)
     if side := target_laterality(slice_part):
         image_2d.SetMetaData("0020|0060", side)
@@ -439,7 +525,7 @@ def _extract_2d_image(image: sitk.Image) -> sitk.Image:
     return sitk.Extract(image, [size[0], size[1], 0], [0, 0, 0])
 
 
-def _extract_singleton_axis(image: sitk.Image) -> sitk.Image:
+def extract_localizer_plane(image: sitk.Image) -> sitk.Image:
     """从投影后的三维单层图像中移除唯一长度为 1 的轴。"""
 
     if image.GetDimension() == 2:

@@ -126,6 +126,22 @@ class SpatialCorrectionStage(LocalizationOperations):
             "itk_threads": sitk.ProcessObject.GetGlobalDefaultNumberOfThreads(),
         }
 
+    @staticmethod
+    def _resolve_selected_knee_landmarks(label_regions, resolved_pose_config, resolved_cut_configs):
+        """按选侧索引收窄本次回正、取景及上下界，返回未入选的辅助骨名。"""
+        omitted = {
+            name for name in ("patella", "fibula")
+            if name in label_regions and not label_regions[name].indices_zyx.size
+        }
+        if omitted:
+            label_lists = [resolved_pose_config["labels"]]
+            for region in resolved_cut_configs.get("whole_range", {}).get("regions", {}).values():
+                label_lists.append(region["target_labels"])
+                label_lists.extend(bound["labels"] for bound in region["bounds"].values())
+            for names in label_lists:
+                names[:] = [name for name in names if name not in omitted]
+        return omitted
+
     def execute(self, context: ProcessingContext) -> ProcessingContext:
         """从分割结果生成校正候选，并保存可序列化的空间契约。"""
 
@@ -200,12 +216,16 @@ class SpatialCorrectionStage(LocalizationOperations):
         if resolved_pose_config["method"] == "knee":
             with resource_operation("spatial_correction", "prepare_selected_knee"):
                 # 原始分割仍供左右两次请求复用；选侧结果和清理 CT 只写入本次输出目录。
-                seg_array = select_knee(seg_array, image, label_map, request.slice_part.value)
+                omitted_landmarks = {}
+                seg_array = select_knee(
+                    seg_array, image, label_map, request.slice_part.value, omitted_landmarks=omitted_landmarks,
+                )
                 selected = sitk.GetImageFromArray(seg_array)
                 selected.CopyInformation(image)
                 cleaned, knee_cleaning = clean_knee_ct(
                     sitk.ReadImage(str(raw_path)), selected, image, label_map,
                 )
+                knee_cleaning["omitted_landmarks"] = omitted_landmarks
                 image = selected
                 directory = Path(request.output_dir) / "nifti"
                 directory.mkdir(parents=True, exist_ok=True)
@@ -221,6 +241,13 @@ class SpatialCorrectionStage(LocalizationOperations):
                 seg_array,
                 label_targets,
             )
+            if resolved_pose_config["method"] == "knee":
+                omitted = self._resolve_selected_knee_landmarks(
+                    label_regions, resolved_pose_config, resolved_cut_configs,
+                )
+                for name in omitted:
+                    del label_regions[name], label_targets[name]
+                    pose_targets.pop(name, None)
             label_coordinates = self._extract_label_coordinates(
                 seg_array,
                 label_targets,

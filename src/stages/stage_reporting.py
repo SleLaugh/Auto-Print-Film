@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Dict, Any
 
+import numpy as np
 import pydicom
 from pydicom.errors import InvalidDicomError
 
@@ -25,7 +26,9 @@ from src.core.delivery_report import (
 from src.core.errors import OutputValidationError
 from src.models import ReportingStageResult
 from src.reconstruction.dicom import target_laterality
+from src.config.vrt import DEFAULT_LOCALIZER_ENTRY
 from src.reconstruction.vrt_dicom import validate_vrt_series
+from src.reconstruction.vrt_preview import PREVIEW_PATH
 from src.utils import DebugLog, is_debug_file_enabled
 
 
@@ -264,9 +267,16 @@ class ReportingStage(BaseStage):
             return {
                 'Region': region, 'ActualSliceImageCount': output['slice_count'], 'Path': directory,
                 'LocalizerPath': str(Path(directory) / 'Localizer.dcm'),
+                'PreviewPath': str(Path(directory) / PREVIEW_PATH),
+                'LocalizerPreviewPath': str(Path(directory) / 'Localizer.png'),
                 'AnglesDeg': output['angles_deg'], 'AxisLPS': output['axis_lps'],
                 'InitialDirectionLPS': output['initial_direction_lps'],
                 'CenterLPS': output['center_lps'], 'FieldMM': output['field_mm'],
+                **({'ViewCenterLPS': output['view_center_lps']} if 'view_center_lps' in output else {}),
+                **({
+                    'FillPercent': output['fill_percent'], 'ActualFillPercent': output['actual_fill_percent'],
+                    'LocalizerFieldMM': output['localizer_field_mm'],
+                } if output.get('fill_percent') else {}),
             }
         return {
             'Region': region,
@@ -451,10 +461,19 @@ class ReportingStage(BaseStage):
                 "geometry_type": plan["geometry_type"], "plane": plan.get("output_plane") or plan["plane"],
             }
             if plan["slice_type"] == "VRT":
-                # 相机与角度由第六阶段确定，第七阶段只负责采样和序列化。
+                # 第六阶段冻结解剖中心、旋转轴和基础视野；第七阶段依工作 CT 确定正式图的中心与视野。
                 for key in ("render_mode", "center_lps", "axis_lps", "initial_direction_lps",
-                            "field_mm", "angles_deg"):
+                            "angles_deg"):
                     expected[key] = plan[key]
+                if plan.get("fill_percent") or "view_center_lps" in actual:
+                    if plan.get("fill_percent"):
+                        expected["fill_percent"] = plan["fill_percent"]
+                    expected["base_field_mm"] = plan["field_mm"]
+                else:
+                    expected["field_mm"] = plan["field_mm"]
+                expected["display_anatomical_frame"] = plan.get("display_anatomical_frame")
+                expected["anatomical_axes_lps"] = plan.get("anatomical_axes_lps")
+                expected["localizer_entry"] = plan.get("localizer_entry", DEFAULT_LOCALIZER_ENTRY)
                 expected["slice_count"] = len(plan["angles_deg"])
             else:
                 expected["slice_count"] = len(plan["slices"])
@@ -462,6 +481,74 @@ class ReportingStage(BaseStage):
             if changed:
                 errors.append(f"{plan_id} 实际输出与第六阶段计划不符：{', '.join(changed)}")
         return errors
+
+    @staticmethod
+    def _valid_vrt_axial_bounds(output: dict, percent: float) -> bool:
+        """核对轴向支持域、正式画框中心和独立定位图深度，坐标使用源 LPS。"""
+        try:
+            bounds, center, axis, view_center = (
+                np.asarray(output[key], dtype=float)
+                for key in ("axial_bounds_mm", "center_lps", "axis_lps", "view_center_lps")
+            )
+        except (TypeError, ValueError, KeyError):
+            return False
+        if (bounds.shape != (2,) or any(v.shape != (3,) for v in (center, axis, view_center))
+                or not all(np.isfinite(v).all() for v in (bounds, center, axis, view_center))
+                or bounds[1] < bounds[0] or not math.isclose(float(axis @ axis), 1., abs_tol=1e-6)
+                or not np.allclose(view_center, center + axis * bounds.mean(), rtol=0, atol=1e-6)):
+            return False
+        extent = output["target_extent_mm"]
+        if extent == 0:
+            return bool(np.all(bounds == 0))
+        base, safety = output["base_field_mm"], output["safety_field_mm"]
+        span = bounds[1] - bounds[0]
+        if span > extent and not math.isclose(span, extent):
+            return False
+        # 对任意角度的完整投影，两侧各须留足 5 mm，视野还要容纳离轴最远点。
+        if safety < extent + 10 and not math.isclose(safety, extent + 10):
+            return False
+        # 零档射线深度以下限 base 截断，因此只能复核两者取下限以后的关系。
+        radial_depth = output["depth_mm"]
+        expected_safety = max(radial_depth, span + 10)
+        if not math.isclose(safety if percent else max(base, safety), expected_safety):
+            return False
+        # 定位图仍经过解剖中心，其射线深度可超过沿轴居中后的正式视野。
+        localizer_depth = max(base, 2 * max(abs(bounds)) + 10) if percent else base
+        return math.isclose(output["localizer_depth_mm"], localizer_depth)
+
+    @staticmethod
+    def _valid_vrt_framing(output: dict) -> bool:
+        """按第七阶段的目标跨度、安全视野和请求占比复核实效视野及占比。"""
+        measured = ("actual_fill_percent", "target_extent_mm", "safety_field_mm",
+                    "field_mm", "base_field_mm", "localizer_field_mm", "depth_mm", "localizer_depth_mm")
+        if any(type(output.get(key)) not in (int, float) or not math.isfinite(output[key]) for key in measured):
+            return False
+        percent = output.get("fill_percent")
+        if percent is None:
+            percent = 0.
+        if type(percent) not in (int, float) or not 0 <= percent <= 100:
+            return False
+        actual = output["actual_fill_percent"]
+        field, base = output["field_mm"], output["base_field_mm"]
+        extent, safety = output["target_extent_mm"], output["safety_field_mm"]
+        depth = output["depth_mm"]
+        localizer, localizer_depth = output["localizer_field_mm"], output["localizer_depth_mm"]
+        if not (base > 0 and field > 0 and extent >= 0):
+            return False
+        if "axial_bounds_mm" in output or "view_center_lps" in output:
+            if not ReportingStage._valid_vrt_axial_bounds(output, percent):
+                return False
+        elif not (percent and base <= localizer_depth <= max(base, safety)):
+            # 兼容尚未区分画框中心的旧版正数取景摘要。
+            return False
+        if extent == 0:
+            return actual == 0 and field == safety == localizer == depth == localizer_depth == base
+        if not percent and (localizer != base or depth < base):
+            return False
+        expected_field = max(extent * 100 / percent if percent else base, safety)
+        depth_limit = safety if percent else max(base, safety)
+        return (0 < depth <= depth_limit and base <= localizer <= max(base, safety)
+                and math.isclose(field, expected_field) and math.isclose(actual, 100 * extent / field))
 
     @classmethod
     def _validate_reconstruction(
@@ -500,11 +587,12 @@ class ReportingStage(BaseStage):
                     or item.get('slice_type') != 'VRT'
                     or item.get('slice_count') != config.get('SliceImageCount')
                     or item.get('render_mode') != config.get('RenderMode')
+                    or (item.get('fill_percent') or 0) != (config.get('FillPercent') or 0)
                     or item.get('source_plane') != config['Plane']
                     or list(item.get('window_outputs', {})) != [config.get('RenderMode')]
                     for item in matches
                 ):
-                    errors.append(f'{config_id} 的 VRT 输出与请求的状位、数量或渲染方式不符')
+                    errors.append(f'{config_id} 的 VRT 输出与请求的状位、数量、渲染方式或占比不符')
 
         declared_plan_ids: set[str] = set()
         output_directory_owners: dict[str, str] = {}
@@ -525,6 +613,9 @@ class ReportingStage(BaseStage):
                 output.get('slice_spacing')
             )
             is_vrt = output.get('geometry_type') == 'volume_render'
+            if (is_vrt and (output.get("fill_percent") or "view_center_lps" in output or "base_field_mm" in output)
+                    and not cls._valid_vrt_framing(output)):
+                errors.append(f"{plan_id} VRT 画框中心、占比或取景范围与有效目标不符")
             if is_vrt and requested_part and output.get('slice_part') != requested_part:
                 errors.append(f'{plan_id} VRT 部位与请求不一致')
             if not is_vrt:
@@ -576,6 +667,7 @@ class ReportingStage(BaseStage):
                         expected_thickness=expected_thickness,
                         expected_spacing=expected_spacing,
                         expected_side=target_laterality(requested_part),
+                        expected_frame_uid=output.get("display_frame_uid"),
                     )
                 plan_series.append(result)
                 series_results.append(result)
@@ -650,6 +742,7 @@ class ReportingStage(BaseStage):
         expected_thickness: float | None = None,
         expected_spacing: float | None = None,
         expected_side: str = "",
+        expected_frame_uid: str | None = None,
     ) -> Dict[str, Any]:
         """校验一个窗位的正式切片和独立 Localizer DICOM 契约。"""
 
@@ -694,6 +787,8 @@ class ReportingStage(BaseStage):
             indices.append(int(match.group(1)))
             try:
                 dataset = pydicom.dcmread(str(file_path), stop_before_pixels=True)
+                if expected_frame_uid and dataset.get("FrameOfReferenceUID") != expected_frame_uid:
+                    errors.append(f"{plan_id}/{window_name}/{file_path.name} 的 FrameOfReferenceUID 与部位显示坐标不一致")
                 if expected_side and dataset.get("Laterality") != expected_side:
                     errors.append(f"{plan_id}/{window_name}/{file_path.name} 与请求侧别不一致")
                 series_uid = str(getattr(dataset, 'SeriesInstanceUID', '')).strip()
@@ -779,6 +874,8 @@ class ReportingStage(BaseStage):
                 localizer_dataset = pydicom.dcmread(
                     str(localizer_path), stop_before_pixels=True
                 )
+                if expected_frame_uid and localizer_dataset.get("FrameOfReferenceUID") != expected_frame_uid:
+                    errors.append(f"{plan_id}/{window_name}/Localizer.dcm 的 FrameOfReferenceUID 与部位显示坐标不一致")
                 if expected_side and localizer_dataset.get("Laterality") != expected_side:
                     errors.append(f"{plan_id}/{window_name}/Localizer.dcm 与请求侧别不一致")
                 localizer_geometry = cls._dicom_geometry(
@@ -927,6 +1024,10 @@ class ReportingStage(BaseStage):
                 f'{owner}/Localizer.dcm',
                 'SOPInstanceUID',
             )
+            register_unique(series_owners, identity.get('preview_series_uid', ''),
+                            f'{owner}/{PREVIEW_PATH}', 'SeriesInstanceUID')
+            register_unique(sop_owners, identity.get('preview_sop_uid', ''),
+                            f'{owner}/{PREVIEW_PATH}', 'SOPInstanceUID')
             for uid in identity.get('study_uids', []):
                 study_owners.setdefault(str(uid), owner)
             localizer_study_uid = str(

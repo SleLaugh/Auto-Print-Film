@@ -16,6 +16,8 @@ from typing import Any, Dict, List
 
 import numpy as np
 
+from src.config.vrt import DEFAULT_LOCALIZER_ENTRY
+
 
 @dataclass
 class Point3D:
@@ -228,6 +230,13 @@ class VolumeRenderPlan:
     slice_type: str = "VRT"
     geometry_type: str = "volume_render"
     group_name: str = "whole_range"
+    localizer_entry: str = DEFAULT_LOCALIZER_ENTRY
+    anatomical_axes_lps: list[list[float]] | None = None
+    fill_percent: float | None = None
+    """正数由第七阶段按工作 CT 的完整旋转范围计算实际视野。"""
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if not self.fill_percent:
+            del data["fill_percent"]
+        return data

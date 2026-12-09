@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Sequence, Tuple
 
 from src.runtime import config_path
+from .vrt import camera_settings
 
 
 _PLANES = {"横状位", "冠状位", "矢状位"}
@@ -276,6 +277,9 @@ def _validate_pose(
     if not isinstance(method, str) or method not in _POSE_METHODS:
         raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee")
     allowed_fields = {"method", "roles"} if method == "hip" else {"method", "labels"}
+    allowed_fields.add("display_frame")
+    if pose.get("display_frame", "source") not in ("source", "anatomical"):
+        raise ValueError(f"{prefix}.display_frame 仅支持 source 或 anatomical")
     if method == "spine":
         allowed_fields.update({"roles", "fit_excluded_labels"})
     _reject_unknown_fields(pose, allowed_fields, prefix)
@@ -433,7 +437,8 @@ def _validate_slice_rule(
     if not isinstance(rule, Mapping):
         raise ValueError(f"{prefix} 切法规则必须是对象")
     if slice_type == "VRT":
-        _reject_unknown_fields(rule, {"regions"}, prefix)
+        _reject_unknown_fields(rule, {"regions", "first_view_from", "rotation_direction", "localizer_entry"}, prefix)
+        camera_settings(plane, rule)
         names = rule.get("regions")
         if (not isinstance(names, list) or len(names) != 1 or not isinstance(names[0], str)
                 or regions.get(names[0], {}).get("type") != "whole_range"):

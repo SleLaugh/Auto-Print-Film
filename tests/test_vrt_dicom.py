@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 import numpy as np
@@ -9,7 +10,7 @@ from pydicom.uid import CTImageStorage, SecondaryCaptureImageStorage, generate_u
 from src.stages.stage_reporting import ReportingStage
 
 
-def make_output(root, count=2, *, frame_count=None, part="左膝关节", study_uid=None, metadata=None):
+def make_output(root, count=2, *, frame_count=None, part="左膝关节", study_uid=None, metadata=None, vary_frames=False, reverse=False, entry=None, camera=None):
     from src.reconstruction.vrt_dicom import write_vrt_series
 
     plan = dict(
@@ -22,23 +23,71 @@ def make_output(root, count=2, *, frame_count=None, part="左膝关节", study_u
         geometry_type="volume_render",
         group_name="whole_range",
         render_mode="骨骼灰度",
-        angles_deg=[360 * i / count for i in range(count)],
+        angles_deg=[(-360 if reverse else 360) * i / count for i in range(count)],
         center_lps=[10, 20, 30],
         axis_lps=[0, 0, 1],
         initial_direction_lps=[0, -1, 0],
         field_mm=120.0,
     )
-    image = np.arange(30, dtype=np.uint8).reshape(5, 6)
+    if entry is not None:
+        plan["localizer_entry"] = entry
+    if camera:
+        plan.update(camera)
+    image = np.arange(35, dtype=np.uint8).reshape(5, 7)
     sources = [(str(CTImageStorage), generate_uid()) for _ in range(2)]
     out = write_vrt_series(
         plan,
         root,
         {"source_references": sources, "0010|0020": "test", **(metadata or {})},
         study_uid or generate_uid(),
-        (image for _ in range(count if frame_count is None else frame_count)),
+        (image + (i if vary_frames else 0) for i in range(count if frame_count is None else frame_count)),
         image,
     )
     return out, image, sources
+
+
+@pytest.mark.parametrize("extra_name", ["IM0001", "other.DCM"])
+def test_preview_directory_rejects_an_extra_instance(tmp_path, extra_name):
+    output, _, _ = make_output(tmp_path)
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    data = (directory / "1.dcm").read_bytes() if extra_name == "IM0001" else b"incomplete"
+    (directory / "预览" / extra_name).write_bytes(data)
+    result = ReportingStage._validate_reconstruction({"outputs": [output]})
+    assert not result["valid"] and any("预览" in error for error in result["errors"])
+
+
+def test_preview_directory_allows_viewer_sidecar(tmp_path):
+    output, _, _ = make_output(tmp_path)
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    (directory / "预览" / "viewer.json").write_text("{}", encoding="utf-8")
+    result = ReportingStage._validate_reconstruction({"outputs": [output]})
+    assert result["valid"], result["errors"]
+
+
+@pytest.mark.parametrize("relative_path", ["1.dcm", "预览/VRT.dcm"])
+def test_invalid_dicom_header_reports_failing_file(tmp_path, relative_path):
+    output, _, _ = make_output(tmp_path)
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    (directory / relative_path).write_bytes(b"broken header")
+    result = ReportingStage._validate_reconstruction({"outputs": [output]})
+    assert not result["valid"] and any(str(Path(relative_path)) in error for error in result["errors"])
+
+
+@pytest.mark.parametrize(("attribute", "value"), [
+    ("PatientID", "other"), ("PatientName", "Other^Patient"),
+    ("FrameOfReferenceUID", None), ("FrameOfReferenceUID", ""),
+])
+def test_preview_rejects_patient_or_reference_frame_errors(tmp_path, attribute, value):
+    output, _, _ = make_output(tmp_path)
+    path = Path(output["window_outputs"]["骨骼灰度"]) / "预览" / "VRT.dcm"
+    ds = pydicom.dcmread(path)
+    if value is None:
+        delattr(ds, attribute)
+    else:
+        setattr(ds, attribute, value)
+    ds.save_as(path)
+    result = ReportingStage._validate_reconstruction({"outputs": [output]})
+    assert not result["valid"] and any(attribute in error for error in result["errors"])
 
 
 def test_display_dicom_and_report(tmp_path):
@@ -78,6 +127,11 @@ def test_display_dicom_and_report(tmp_path):
     assert plane["WindowPresetList"][0]["Name"] == "骨骼灰度"
     region = plane["WindowPresetList"][0]["RegionList"][0]
     assert region["ActualSliceImageCount"] == 2 and region["Path"] == str(directory)
+    assert region["PreviewPath"] == str(directory / "预览" / "VRT.dcm")
+    from PIL import Image
+    assert region["LocalizerPreviewPath"] == str(directory / "Localizer.png")
+    with Image.open(region["LocalizerPreviewPath"]) as native:
+        np.testing.assert_array_equal(np.asarray(native), localizer.pixel_array.reshape(image.shape))
     assert region["AnglesDeg"] == [0, 180] and region["AxisLPS"] == [0, 0, 1]
     assert "ActualSliceThickness" not in region and region["LocalizerPath"] == str(
         directory / "Localizer.dcm"
@@ -266,3 +320,299 @@ def test_vrt_preserves_gb18030_names_in_views_and_localizer(tmp_path):
         assert str(ds.PatientName) == str(ds.ReferringPhysicianName) == source_name
         assert "骨骼灰度 transverse" in ds.SeriesDescription
         assert "preset=骨骼灰度" in ds.DerivationDescription
+
+
+@pytest.mark.parametrize(("part", "label"), [("左膝关节", "Left knee"), ("右膝关节", "Right knee")])
+def test_vrt_identifies_target_in_all_series_names(tmp_path, part, label):
+    out, _, _ = make_output(tmp_path, part=part)
+    directory = Path(out["window_outputs"]["骨骼灰度"])
+    for path in directory.rglob("*.dcm"):
+        assert pydicom.dcmread(path, stop_before_pixels=True).SeriesDescription.startswith(label)
+
+
+def test_localizer_patient_geometry_and_gate(tmp_path):
+    from pydicom.uid import MultiFrameGrayscaleByteSecondaryCaptureImageStorage
+
+    out, image, _ = make_output(tmp_path)
+    directory = Path(out["window_outputs"]["骨骼灰度"])
+    path = directory / "Localizer.dcm"
+    ds = pydicom.dcmread(path)
+    assert ds.SOPClassUID == MultiFrameGrayscaleByteSecondaryCaptureImageStorage
+    assert ds.NumberOfFrames == 1 and "FrameIncrementPointer" not in ds
+    assert len(ds.PerFrameFunctionalGroupsSequence) == 1
+    shared = ds.SharedFunctionalGroupsSequence[0]
+    np.testing.assert_allclose(shared.PixelMeasuresSequence[0].PixelSpacing, [30, 20])
+    np.testing.assert_allclose(shared.PlaneOrientationSequence[0].ImageOrientationPatient, [1, 0, 0, 0, -1, 0])
+    np.testing.assert_allclose(shared.PlanePositionSequence[0].ImagePositionPatient, [-50, 80, 30])
+    assert "SliceThickness" not in shared.PixelMeasuresSequence[0]
+    preview = pydicom.dcmread(directory / "预览" / "VRT.dcm", stop_before_pixels=True)
+    assert ds.FrameOfReferenceUID == preview.FrameOfReferenceUID
+    np.testing.assert_array_equal(ds.pixel_array, image)
+    shared.PlaneOrientationSequence[0].ImageOrientationPatient = [-1, 0, 0, 0, -1, 0]
+    ds.save_as(path)
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"] and any("Localizer.dcm" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_limb_projection_geometry_is_relative_to_its_anatomical_frame(tmp_path, count):
+    # 扫描中解剖左轴朝 +Y、后轴朝 -X，关节框原点也有平移。
+    # 原 CT 中中心 (-15,30,130) 在部位标准帧内是 (10,20,30)。
+    frame = {
+        "origin": {"x": 5, "y": 20, "z": 100},
+        "left_right_axis": {"x": 0, "y": 1, "z": 0},
+        "anterior_posterior_axis": {"x": -1, "y": 0, "z": 0},
+        "superior_inferior_axis": {"x": 0, "y": 0, "z": 1},
+    }
+    output, _, _ = make_output(tmp_path, count=count, camera={
+        "display_anatomical_frame": frame, "center_lps": [-15, 30, 130],
+        "initial_direction_lps": [1, 0, 0],
+    })
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    localizer = pydicom.dcmread(directory / "Localizer.dcm")
+    preview = pydicom.dcmread(directory / "预览" / "VRT.dcm")
+    group = localizer.SharedFunctionalGroupsSequence[0]
+    np.testing.assert_allclose(group.PlaneOrientationSequence[0].ImageOrientationPatient, [1, 0, 0, 0, -1, 0])
+    np.testing.assert_allclose(group.PlanePositionSequence[0].ImagePositionPatient, [-50, 80, 30])
+    groups = preview.SharedFunctionalGroupsSequence if count == 1 else preview.PerFrameFunctionalGroupsSequence
+    for i, view in enumerate(groups):
+        sign = -1 if i == 0 else 1
+        np.testing.assert_allclose(view.PlaneOrientationSequence[0].ImageOrientationPatient, [sign, 0, 0, 0, 0, -1], atol=1e-10)
+        np.testing.assert_allclose(view.PlanePositionSequence[0].ImagePositionPatient, [10 - 60 * sign, 20, 90])
+    for ds in (localizer, preview):
+        assert "center_LPS_mm=(-15,30,130)" in ds.DerivationDescription
+        assert "Source LPS origin" in ds.DerivationDescription
+    assert ReportingStage._validate_reconstruction({"outputs": [output]})["valid"]
+
+
+def test_vrt_preview_supports_windows_temporary_file(tmp_path, monkeypatch):
+    from src.reconstruction import vrt_preview
+
+    # Windows 的 TemporaryFile 返回 NamedTemporaryFile 包装对象。
+    monkeypatch.setattr(vrt_preview, "TemporaryFile", NamedTemporaryFile)
+    output, image, _ = make_output(tmp_path, count=3, vary_frames=True)
+    directory = Path(output["window_outputs"]["骨骼灰度"]) / "预览"
+    path = directory / "VRT.dcm"
+    assert list(directory.iterdir()) == [path]
+    expected = b"".join((image + i).tobytes() for i in range(3)) + b"\x00"
+    assert pydicom.dcmread(path).PixelData == expected
+
+
+@pytest.mark.parametrize("count", [1, 2, 13])
+def test_vrt_multiframe_preview(tmp_path, count):
+    from pydicom.uid import MultiFrameGrayscaleByteSecondaryCaptureImageStorage
+    from pydicom.tag import Tag
+
+    output, image, _ = make_output(tmp_path, count=count, vary_frames=True)
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    path = directory / "预览" / "VRT.dcm"
+    ds = pydicom.dcmread(path)
+    first = pydicom.dcmread(directory / "1.dcm")
+    assert ds.SOPClassUID == MultiFrameGrayscaleByteSecondaryCaptureImageStorage
+    assert ds.file_meta.MediaStorageSOPClassUID == ds.SOPClassUID
+    assert ds.SeriesInstanceUID not in {output["series_uid"], output["localizer_uid"]}
+    assert ds.SOPInstanceUID != first.SOPInstanceUID
+    assert len(ds.PixelData) == (image.size * count + 1) // 2 * 2
+    if count > 1:
+        assert ds.FrameIncrementPointer == Tag("FramePrimaryAngleVector")
+        np.testing.assert_allclose(np.atleast_1d(ds.FramePrimaryAngleVector), output["angles_deg"])
+    else:
+        assert "FrameIncrementPointer" not in ds
+    assert int(ds.NumberOfFrames) == len(ds.PerFrameFunctionalGroupsSequence) == count
+    # 此测试相机绕 +Z，首图射线指向 −Y。每帧投影画框的几何中心落在同一关节中心。
+    pixel_mm = ds.SharedFunctionalGroupsSequence[0].PixelMeasuresSequence[0].PixelSpacing
+    np.testing.assert_allclose(pixel_mm, [120 / 4, 120 / 6])
+    groups = ds.PerFrameFunctionalGroupsSequence if count > 1 else ds.SharedFunctionalGroupsSequence
+    for angle, frame in zip(np.deg2rad(output["angles_deg"]), groups, strict=True):
+        right, down = np.array(frame.PlaneOrientationSequence[0].ImageOrientationPatient).reshape(2, 3)
+        start = frame.PlanePositionSequence[0].ImagePositionPatient
+        np.testing.assert_allclose(right, [-np.cos(angle), -np.sin(angle), 0], atol=1e-10)
+        np.testing.assert_allclose(down, [0, 0, -1])
+        np.testing.assert_allclose(start + 60 * (right + down), output["center_lps"])
+    assert ds.Laterality == first.Laterality and ds.SourceImageSequence == first.SourceImageSequence
+    assert "SliceThickness" not in ds and "SpacingBetweenSlices" not in ds
+    np.testing.assert_array_equal(ds.pixel_array.reshape(count, *image.shape), [image + i for i in range(count)])
+    assert ReportingStage._validate_reconstruction({"outputs": [output]})["valid"]
+
+    ds.PixelData = bytes(len(ds.PixelData))
+    ds.save_as(path)
+    result = ReportingStage._validate_reconstruction({"outputs": [output]})
+    assert not result["valid"] and any("VRT.dcm" in error for error in result["errors"])
+
+@pytest.mark.parametrize(("count", "reverse", "rotation"), [
+    (1, False, "none"), (4, False, "right-hand"), (4, True, "left-hand"),
+])
+@pytest.mark.parametrize("entry", ["from_positive_axis", "from_negative_axis"])
+def test_vrt_localizer_dicom_records_actual_screen_turn(tmp_path, count, reverse, rotation, entry):
+    output, _, _ = make_output(tmp_path, count=count, reverse=reverse, entry=entry)
+    directory = Path(output["window_outputs"]["骨骼灰度"])
+    ds = pydicom.dcmread(directory / "Localizer.dcm")
+    positive = entry == "from_positive_axis"
+    expected_view = ("H->F", "P,L,A,R") if positive else ("F->H", "P,R,A,L")
+    sight, edges = expected_view
+    assert f"view={sight}; first view=P->A; edges(top,right,bottom,left)={edges}" in ds.DerivationDescription
+    turn = "none" if count == 1 else ("clockwise" if positive == reverse else "counterclockwise")
+    assert f"screen turn={turn};" in ds.DerivationDescription
+    for path in (directory / "1.dcm", directory / "Localizer.dcm", directory / "预览" / "VRT.dcm"):
+        description = pydicom.dcmread(path, stop_before_pixels=True).DerivationDescription
+        assert f"rotation={rotation}; positive angle=right-hand;" in description
+    assert ReportingStage._validate_reconstruction({"outputs": [output]})["valid"]
+
+
+def positive_camera():
+    # 偏心目标宽 36 mm，按请求应取 40 mm，但安全边界要求 60 mm。
+    return dict(fill_percent=90, actual_fill_percent=60, field_mm=60.0,
+                base_field_mm=42.0, localizer_field_mm=52.0, depth_mm=60.0, localizer_depth_mm=42.0,
+                target_extent_mm=36.0, safety_field_mm=60.0)
+
+
+def test_positive_fill_uses_each_projection_field_and_reports_effective_percent(tmp_path):
+    camera = positive_camera()
+    out, _, _ = make_output(tmp_path, camera=camera)
+    directory = Path(out["window_outputs"]["骨骼灰度"])
+    view = pydicom.dcmread(directory / "1.dcm")
+    preview = pydicom.dcmread(directory / "预览/VRT.dcm")
+    localizer = pydicom.dcmread(directory / "Localizer.dcm")
+    group = localizer.SharedFunctionalGroupsSequence[0]
+    np.testing.assert_allclose(group.PixelMeasuresSequence[0].PixelSpacing, [13, 52 / 6])
+    np.testing.assert_allclose(group.PlanePositionSequence[0].ImagePositionPatient, [-16, 46, 30])
+    assert "field_mm=52;" in localizer.DerivationDescription
+    assert "field_mm=60;" in view.DerivationDescription and "field_mm=60;" in preview.DerivationDescription
+    np.testing.assert_allclose(view.PixelSpacing, [15, 10])
+    np.testing.assert_allclose(preview.SharedFunctionalGroupsSequence[0].PixelMeasuresSequence[0].PixelSpacing, [15, 10])
+    for index, frame in enumerate(preview.PerFrameFunctionalGroupsSequence, 1):
+        ds = pydicom.dcmread(directory / f"{index}.dcm")
+        assert ds.FrameOfReferenceUID == preview.FrameOfReferenceUID
+        np.testing.assert_allclose(ds.ImagePositionPatient, frame.PlanePositionSequence[0].ImagePositionPatient)
+        np.testing.assert_allclose(ds.ImageOrientationPatient, frame.PlaneOrientationSequence[0].ImageOrientationPatient)
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert result["valid"], result["errors"]
+    region = ReportingStage._delivery_region(out, "骨骼灰度")
+    assert {key: region[key] for key in ("FillPercent", "ActualFillPercent", "FieldMM", "LocalizerFieldMM")} == {
+        "FillPercent": 90, "ActualFillPercent": 60, "FieldMM": 60, "LocalizerFieldMM": 52,
+    }
+    assert {key: out[key] for key in camera} == camera
+    view.PixelSpacing = [36, 24]
+    view.save_as(directory / "1.dcm")
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"] and any("1.dcm" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("change", [None, {"actual_fill_percent": 59}, {"field_mm": 59},
+                                    {"base_field_mm": 119}, {"depth_mm": 0},
+                                    {"localizer_field_mm": 40}, {"fill_percent": 80},
+                                    {"depth_mm": 100}, {"localizer_depth_mm": 22}])
+def test_gate_checks_positive_framing_against_request_and_plan(tmp_path, change):
+    out, _, _ = make_output(tmp_path, camera=positive_camera())
+    plan = dict(out, plane="横状位", output_plane="横状位1", fill_percent=90, field_mm=42.0)
+    cfg = SimpleNamespace(config_id="配置02", to_dict=lambda: dict(
+        Plane="横状位", SliceImageCount=2, SliceType="VRT", RenderMode="骨骼灰度", FillPercent=90,
+    ))
+    if change:
+        out.update(change)
+    result = ReportingStage._validate_reconstruction({"outputs": [out]}, planned=[plan], plane_configs=[cfg])
+    assert result["valid"] is (change is None), result["errors"]
+
+
+def test_projection_gate_uses_representable_dicom_geometry_for_small_fill(tmp_path):
+    camera = positive_camera()
+    camera.update(fill_percent=3.67583927346728e-113, actual_fill_percent=3.67583927346728e-113)
+    camera["field_mm"] = camera["target_extent_mm"] * 100 / camera["fill_percent"]
+    out, _, _ = make_output(tmp_path, camera=camera)
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert result["valid"], result["errors"]
+
+
+def test_positive_fill_identifies_anatomical_display_frame_in_formal_dicom(tmp_path):
+    camera = dict(positive_camera(), display_anatomical_frame={
+        "origin": {"x": 5, "y": 20, "z": 100},
+        "left_right_axis": {"x": 0, "y": 1, "z": 0},
+        "anterior_posterior_axis": {"x": -1, "y": 0, "z": 0},
+        "superior_inferior_axis": {"x": 0, "y": 0, "z": 1},
+    })
+    out, _, _ = make_output(tmp_path, camera=camera)
+    directory = Path(out["window_outputs"]["骨骼灰度"])
+    for path in directory.rglob("*.dcm"):
+        ds = pydicom.dcmread(path, stop_before_pixels=True)
+        assert ds.DerivationDescription.count("Rigid anatomical display frame") == 1
+    assert ReportingStage._validate_reconstruction({"outputs": [out]})["valid"]
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_empty_visible_target_preserves_base_fields_and_zero_actual_fill(tmp_path, invalid):
+    camera = dict(positive_camera(), target_extent_mm=0., actual_fill_percent=0.,
+                  field_mm=42., safety_field_mm=42., localizer_field_mm=42., depth_mm=42.)
+    out, _, _ = make_output(tmp_path, camera=camera)
+    if invalid:
+        out["actual_fill_percent"] = 1
+    gate = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert gate["valid"] is (not invalid), gate["errors"]
+
+
+def shifted_camera(percent):
+    # 倾斜旋转轴 (0,.6,.8)，目标在解剖中心正向 4 到 36 mm，画框沿轴移动 20 mm。
+    return dict(positive_camera(), axis_lps=[0, 0.6, 0.8], initial_direction_lps=[1, 0, 0],
+                view_center_lps=[10, 32, 46], axial_bounds_mm=[4, 36], fill_percent=percent,
+                localizer_field_mm=52. if percent else 42., localizer_depth_mm=82. if percent else 42.)
+
+
+@pytest.mark.parametrize("percent", [None, 0, 90])
+def test_view_center_applies_to_formal_frames_only(tmp_path, percent):
+    camera = shifted_camera(percent)
+    out, _, _ = make_output(tmp_path, camera=camera)
+    directory = Path(out["window_outputs"]["骨骼灰度"])
+    preview = pydicom.dcmread(directory / "预览/VRT.dcm")
+    for index, frame in enumerate(preview.PerFrameFunctionalGroupsSequence, 1):
+        view = pydicom.dcmread(directory / f"{index}.dcm")
+        assert "view_center_LPS_mm=(10,32,46)" in view.DerivationDescription
+        for position, orientation in [(view.ImagePositionPatient, view.ImageOrientationPatient),
+                (frame.PlanePositionSequence[0].ImagePositionPatient,
+                 frame.PlaneOrientationSequence[0].ImageOrientationPatient)]:
+            across, down = np.reshape(orientation, (2, 3))
+            np.testing.assert_allclose(position + 30 * (across + down), [10, 32, 46])
+    loc = pydicom.dcmread(directory / "Localizer.dcm")
+    assert "view_center_LPS_mm" not in loc.DerivationDescription
+    group = loc.SharedFunctionalGroupsSequence[0]
+    across, down = np.reshape(group.PlaneOrientationSequence[0].ImageOrientationPatient, (2, 3))
+    np.testing.assert_allclose(group.PlanePositionSequence[0].ImagePositionPatient +
+                               camera["localizer_field_mm"] * (across + down) / 2, [10, 20, 30])
+    region = ReportingStage._delivery_region(out, "骨骼灰度")
+    assert region["CenterLPS"] == [10, 20, 30] and region["ViewCenterLPS"] == [10, 32, 46]
+    plan = dict(out, plane="横状位", output_plane="横状位1", field_mm=42.)
+    cfg = SimpleNamespace(config_id="配置02", to_dict=lambda: dict(
+        Plane="横状位", SliceImageCount=2, SliceType="VRT", RenderMode="骨骼灰度", FillPercent=percent,
+    ))
+    result = ReportingStage._validate_reconstruction({"outputs": [out]}, planned=[plan], plane_configs=[cfg])
+    assert result["valid"], result["errors"]
+    # 不能用与旧解剖中心对应的正式投影位置替换新位置。
+    view.ImagePositionPatient = list(np.asarray(view.ImagePositionPatient) - [0, 12, 16])
+    view.save_as(directory / f"{index}.dcm")
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"] and any(f"{index}.dcm" in error for error in result["errors"])
+
+
+@pytest.mark.parametrize("wrong_center", [[10, 20, 30], [11, 32, 46], [10, 50, 30]])
+def test_gate_rejects_consistently_written_wrong_view_center(tmp_path, wrong_center):
+    # 使摘要、正式图及预览一致地写错；第八阶段须自行对照轴向有效范围的中点。
+    out, _, _ = make_output(tmp_path, camera=dict(shifted_camera(0), view_center_lps=wrong_center))
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"], result
+
+
+def test_zero_fill_gate_rejects_invalid_safety_hidden_by_larger_base(tmp_path):
+    camera = dict(shifted_camera(0), base_field_mm=80., field_mm=80., target_extent_mm=36.,
+                  depth_mm=80., localizer_field_mm=80., localizer_depth_mm=80.,
+                  actual_fill_percent=45., safety_field_mm=20.)
+    out, _, _ = make_output(tmp_path, camera=camera)
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"]
+
+
+@pytest.mark.parametrize("change", [
+    {"target_extent_mm": 30., "actual_fill_percent": 50.},
+    {"safety_field_mm": 62., "field_mm": 62., "actual_fill_percent": 3600 / 62},
+])
+def test_gate_checks_axial_span_and_safety_against_independent_depth(tmp_path, change):
+    out, _, _ = make_output(tmp_path, camera=dict(shifted_camera(90), **change))
+    result = ReportingStage._validate_reconstruction({"outputs": [out]})
+    assert not result["valid"]

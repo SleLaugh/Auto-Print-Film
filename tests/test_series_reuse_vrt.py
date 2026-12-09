@@ -16,9 +16,11 @@ from tests.test_series_reuse_end_to_end import _pipeline, _prepare_series
 
 
 @pytest.fixture
-def knee_series(tmp_path, monkeypatch):
+def knee_series(tmp_path, monkeypatch, request):
     labels = phantom()[:, :, :80].copy()
     labels[labels == 1] = 2
+    for missing in getattr(request, "param", ()):
+        labels[labels == LABELS[missing][0]] = 0
     raw = np.full(labels.shape, -1000, np.int16)
     raw[:, 12:56, 10:66] = 40
     raw[labels != 0] = 700
@@ -41,12 +43,14 @@ def knee_series(tmp_path, monkeypatch):
     return tmp_path, calls
 
 
-def request_for(parent, series, modes):
+def request_for(parent, series, modes, *, vrt_fill=None):
     root = parent / series
     configs = {
         "MPR": dict(SliceType="MPR", SliceThickness=2, SliceImageCount=2, WindowPresets=["骨窗"]),
         "VRT": dict(SliceType="VRT", SliceImageCount=1, RenderMode="骨骼灰度"),
     }
+    if vrt_fill is not None:
+        configs["VRT"]["FillPercent"] = vrt_fill
     return Request(
         dicom_dir=str(root / "dicom"),
         output_dir=str(root / "output"),
@@ -60,6 +64,25 @@ def request_for(parent, series, modes):
 
 def markers(root, series):
     return list((root / series / "cache" / "series_reuse" / "v1").rglob("ready.json"))
+
+
+@pytest.mark.parametrize("knee_series,expected", [
+    (("fibula",), {"femur_right", "tibia", "patella"}),
+    (("patella",), {"femur_right", "tibia", "fibula"}),
+    (("patella", "fibula"), {"femur_right", "tibia"}),
+], indirect=["knee_series"])
+def test_partial_knee_mask_delivers_mpr_and_vrt_using_available_bones(knee_series, expected):
+    root, _ = knee_series
+    result = _pipeline().run(request_for(root, "A", ["MPR", "VRT"]))
+    assert result.success, result.errors
+    localization = result.context.get_result("localization")
+    assert set(localization["coords"]) == set(localization["resolved_pose_config"]["labels"]) == expected
+    region = result.context.get_result("anatomical_analysis")["anatomical_regions"]["default"]
+    assert set(region["target_labels"]) == expected
+    for bound in region["bounds_config"].values():
+        assert set(bound["labels"]) == expected
+    outputs = result.context.get_result("reconstruction")["outputs"]
+    assert [(item["slice_type"], item["slice_count"]) for item in outputs] == [("MPR", 2), ("VRT", 1)]
 
 
 @pytest.mark.parametrize("modes", [["VRT"], ["MPR", "VRT"]])
@@ -147,3 +170,55 @@ def test_vrt_validated_local_segmentation_survives_without_shared_snapshots(knee
     third = _pipeline().run(request)
     assert third.success, third.errors
     assert len(calls) == 2
+
+
+def test_vrt_cross_series_reuse_rebuilds_framing_and_current_source_references(knee_series):
+    root, calls = knee_series
+    summaries = []
+    for series, percent in (("A", 35), ("B", 70)):
+        result = _pipeline().run(request_for(root, series, ["VRT"], vrt_fill=percent))
+        assert result.success, result.errors
+        directory = root / series / "output"
+        plane = json.loads((directory / "report.json").read_text("utf-8"))["PlaneList"][0]
+        region = plane["WindowPresetList"][0]["RegionList"][0]
+        assert plane["FillPercent"] == region["FillPercent"] == percent
+        header = pydicom.dcmread(Path(region["Path"]) / "1.dcm", stop_before_pixels=True)
+        source_uids = {pydicom.dcmread(path, stop_before_pixels=True).SOPInstanceUID
+                       for path in (root / series / "dicom").glob("*.dcm")}
+        for path in Path(region["Path"]).rglob("*.dcm"):
+            ds = pydicom.dcmread(path, stop_before_pixels=True)
+            assert {item.ReferencedSOPInstanceUID for item in ds.SourceImageSequence} == source_uids
+            assert ds.PatientID == f"patient-{series}"
+        assert (Path(region["Path"]).parent.parent == directory)
+        summaries.append((region, header))
+    session = result.context.metadata["series_reuse_session"]
+    assert session.segmentation_hit and not session.hit and len(calls) == 1
+    (first, a), (second, b) = summaries
+    assert a.SOPInstanceUID != b.SOPInstanceUID and a.SeriesInstanceUID != b.SeriesInstanceUID
+    assert first["FieldMM"] > second["FieldMM"]
+    assert first["ActualFillPercent"] < second["ActualFillPercent"]
+    assert first["LocalizerFieldMM"] == second["LocalizerFieldMM"]
+
+
+def test_all_vrt_percentages_share_one_centered_orbit(knee_series):
+    root, _ = knee_series
+    request = request_for(root, "A", ["VRT"])
+    common = dict(Plane="横状位", SliceType="VRT", SliceImageCount=4, RenderMode="骨骼灰度")
+    request.plane_configs = [PlaneConfig.from_dict({**common, **extra}) for extra in
+                             ({}, {"FillPercent": 0}, {"FillPercent": 50}, {"FillPercent": 100})]
+    result = _pipeline().run(request)
+    assert result.success, result.errors
+    report = json.loads((root / "A" / "output" / "report.json").read_text(encoding="utf-8"))
+    regions = [p["WindowPresetList"][0]["RegionList"][0] for p in report["PlaneList"]]
+    assert len(regions) == 4
+    center = regions[0]["ViewCenterLPS"]
+    assert not np.allclose(center, regions[0]["CenterLPS"])
+    for item in regions:
+        np.testing.assert_allclose(item["ViewCenterLPS"], center)
+        frames = pydicom.dcmread(item["PreviewPath"]).pixel_array
+        for frame in frames:
+            rows = np.flatnonzero(np.any(frame, axis=1))
+            top, bottom = rows[0], frame.shape[0] - 1 - rows[-1]
+            assert abs(top - bottom) <= 2
+    np.testing.assert_array_equal(pydicom.dcmread(regions[0]["PreviewPath"]).pixel_array,
+                                  pydicom.dcmread(regions[1]["PreviewPath"]).pixel_array)

@@ -2,19 +2,11 @@
 
 import numpy as np
 
+from src.config.vrt import camera_settings, localizer_ray_sign
 from src.models import AnatomicalFrame, VRTRenderMode
 from src.models.reconstruction import VolumeRenderPlan, uniform_vrt_angles
+from src.models.request import parse_fill_percent
 from src.planning.base import PlanningResult
-
-
-# 解剖坐标轴按向左、向后、向头编号。每个状位指定旋转轴、首图射线轴、
-# 射线符号和绕轴转向。改变转向只改变角度序列，首图与画面上方向保持固定。
-_LR, _AP, _SI = range(3)
-_ORBIT_PRESETS = {
-    "横状位": (_SI, _AP, 1, 1),
-    "冠状位": (_AP, _SI, -1, 1),
-    "矢状位": (_LR, _SI, -1, 1),
-}
 
 
 class VolumeRenderPlanner:
@@ -25,11 +17,11 @@ class VolumeRenderPlanner:
         for config in request.plane_configs:
             rule = localization_result["slice_rules"][config.plane.value]["VRT"]
             region = localization_result["anatomical_regions"][rule["regions"][0]]
-            plans.append(build_vrt_plan(request.slice_part.value, config, region))
+            plans.append(build_vrt_plan(request.slice_part.value, config, region, rule))
         return PlanningResult(plans=plans, planner_name=self.planner_name)
 
 
-def build_vrt_plan(slice_part, config, region):
+def build_vrt_plan(slice_part, config, region, rule=None):
     """按状位在标准解剖坐标中放置相机，部位只提供本轮目标几何。"""
     frame = AnatomicalFrame.from_dict(region["global_frame"])
     axes = np.array([[a.x, a.y, a.z] for a in (
@@ -41,7 +33,7 @@ def build_vrt_plan(slice_part, config, region):
     widths = bounds[:, 1] - bounds[:, 0]
     if np.any(widths <= 0):
         raise ValueError("VRT 目标缺少有效的三维范围")
-    orbit_axis, ray_axis, ray_sign, rotation_sign = _ORBIT_PRESETS[config.plane.value]
+    orbit_axis, (ray_axis, observer_sign), rotation_sign, entry = camera_settings(config.plane.value, rule or {})
     center_projection = bounds.mean(axis=1)
     if region.get("vrt_center", "region_midpoint") == "frame_origin":
         center = np.array([frame.origin.x, frame.origin.y, frame.origin.z])
@@ -62,14 +54,23 @@ def build_vrt_plan(slice_part, config, region):
         slice_part=slice_part, plane=config.plane.value,
         output_plane=config.output_plane or config.plane.value, render_mode=VRTRenderMode.require_available(config.render_mode).value,
         center_lps=center.tolist(),
-        axis_lps=axes[orbit_axis].tolist(), initial_direction_lps=(ray_sign * axes[ray_axis]).tolist(),
-        field_mm=float(field), angles_deg=[rotation_sign * i * 360.0 / count for i in range(count)],
+        axis_lps=axes[orbit_axis].tolist(), initial_direction_lps=(-observer_sign * axes[ray_axis]).tolist(),
+        localizer_entry=entry, anatomical_axes_lps=axes.tolist(),
+        fill_percent=config.fill_percent, field_mm=float(field),
+        angles_deg=[rotation_sign * i * 360.0 / count for i in range(count)],
     )
 
 
 def validate_vrt_plan(plan):
     """拒绝不完整相机或非均匀视角，以免错误几何进入交付输出。"""
+    parse_fill_percent(plan.get("fill_percent"))
     VRTRenderMode.require_available(plan.get("render_mode"))
+    localizer_ray_sign(plan)
+    if plan.get("anatomical_axes_lps") is not None:
+        frame = np.asarray(plan["anatomical_axes_lps"], dtype=float)
+        if (frame.shape != (3, 3) or not np.allclose(frame @ frame.T, np.eye(3), atol=1e-5)
+                or not np.isclose(np.linalg.det(frame), 1, atol=1e-5)):
+            raise ValueError("VRT 部位解剖帧必须是右手正交坐标系")
     angles = np.asarray(plan.get("angles_deg"), dtype=float)
     if not uniform_vrt_angles(angles):
         raise ValueError("VRT 角度必须从 0 度均匀旋转一周")

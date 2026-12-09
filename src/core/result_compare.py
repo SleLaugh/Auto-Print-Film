@@ -34,16 +34,16 @@ def normalize_delivery_report(
     for plane in normalized.get("PlaneList", []):
         for window in plane.get("WindowPresetList", []):
             for region in window.get("RegionList", []):
-                path_value = region.get("Path")
-                if not path_value:
-                    continue
-                path = Path(path_value)
-                if path.is_absolute():
-                    try:
-                        path_value = path.resolve().relative_to(root).as_posix()
-                    except ValueError:
-                        path_value = path.as_posix()
-                region["Path"] = path_value
+                for field in ("Path", "LocalizerPath", "PreviewPath", "LocalizerPreviewPath"):
+                    value = region.get(field)
+                    if not value:
+                        continue
+                    path = Path(value)
+                    if path.is_absolute():
+                        try:
+                            region[field] = path.resolve().relative_to(root).as_posix()
+                        except ValueError:
+                            region[field] = path.as_posix()
     return normalized
 
 

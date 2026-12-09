@@ -27,14 +27,19 @@ from src.core.resources import resource_operation
 from src.models import ReconstructionStageResult, WindowPreset
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
-from src.reconstruction.vrt import render_views, render_localizer
+from src.reconstruction.vrt import prepare_vrt_framing, render_views, render_localizer
 from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
+from src.reconstruction.anatomical_localizer import sample_anatomical_localizer
+from src.reconstruction.localizer_grid import refined_display_grid
 from src.reconstruction.dicom import (
+    AnatomicalDisplayFrame,
+    extract_localizer_plane,
     new_uid,
     read_source_dicom_metadata,
     write_ct_dicom,
     write_localizer_dicom,
 )
+from src.reconstruction.localizer_orientation import annotate_localizer
 from src.reconstruction.windowing import apply_window_to_image, unique_window_presets
 from src.reconstruction.hu_cache import (
     capture_plan,
@@ -196,7 +201,7 @@ class ReconstructionStage(BaseStage):
         with resource_operation("reconstruction", "read_source_image", path=str(image_path)):
             image = sitk.ReadImage(str(image_path))
         localizer_intensity_cache = _LocalizerIntensityCache(image)
-        # VRT 的中心、轴和视野已在规划阶段确定。只有切片取景还需要读分割图。
+        # VRT 各档从本侧工作 CT 计算共同显示中心，仅切片取景需要额外读分割图。
         slice_plans = [plan for plan in plans if plan.get("geometry_type") != "volume_render"]
         segmentation = None
         if slice_plans:
@@ -284,6 +289,7 @@ class ReconstructionStage(BaseStage):
             for plan in plane_plans:
                 DebugLog(f"  执行 plan: {plan['plan_id']}")
                 if plan.get("geometry_type") == "volume_render":
+                    plan = prepare_vrt_framing(image, plan)
                     plan_results.append(write_vrt_series(
                         plan, output_root, vrt_metadata, study_uid,
                         render_views(image, plan), render_localizer(image, plan),
@@ -593,7 +599,7 @@ class ReconstructionStage(BaseStage):
             window_count=len(windows), slice_count=len(sampled_slices),
             parallel=self.parallel, max_window_workers=self.max_window_workers,
         ):
-            self._write_plan_windows(
+            display_frame_uid = self._write_plan_windows(
                 sampled_slices=sampled_slices,
                 windows=windows,
                 output_dirs=output_dirs,
@@ -606,12 +612,12 @@ class ReconstructionStage(BaseStage):
             )
 
         return self._sampled_plan_result(
-            plan, sampled_slices, windows, output_dirs, localizer_render,
+            plan, sampled_slices, windows, output_dirs, localizer_render, display_frame_uid,
         )
 
     @staticmethod
     def _sampled_plan_result(
-        plan, sampled_slices, windows, output_dirs, localizer_render,
+        plan, sampled_slices, windows, output_dirs, localizer_render, display_frame_uid,
     ) -> Dict[str, Any]:
         output_plane = str(plan.get("output_plane") or plan["plane"])
         return {
@@ -619,6 +625,7 @@ class ReconstructionStage(BaseStage):
             "config_id": plan.get("config_id", ""),
             "plane": output_plane,
             "source_plane": plan["plane"],
+            **({"display_frame_uid": display_frame_uid} if display_frame_uid else {}),
             "slice_type": plan["slice_type"],
             "group_name": plan.get("group_name", ""),
             "geometry_type": plan.get("geometry_type", "plane_stack"),
@@ -687,7 +694,7 @@ class ReconstructionStage(BaseStage):
             }
             for output_dir in output_dirs.values():
                 output_dir.mkdir(parents=True, exist_ok=True)
-            self._write_plan_windows(
+            display_frame_uid = self._write_plan_windows(
                 sampled_slices=sampled_slices,
                 windows=windows,
                 output_dirs=output_dirs,
@@ -699,7 +706,7 @@ class ReconstructionStage(BaseStage):
                 localizer_series_uids={window.name: new_uid() for window in windows},
             )
             plan_results.append(self._sampled_plan_result(
-                plan, sampled_slices, windows, output_dirs, localizer_render,
+                plan, sampled_slices, windows, output_dirs, localizer_render, display_frame_uid,
             ))
         result = self._build_plan_summary(plan_results, output_root)
         result["outputs"] = plan_results
@@ -719,7 +726,7 @@ class ReconstructionStage(BaseStage):
         source_metadata: Dict[str, str],
         localizer_render: _LocalizerRender | None,
         localizer_series_uids: dict[str, str],
-    ) -> None:
+    ) -> str | None:
         """
         并行写正式切片，再按同一份冻结几何串行写各窗 Localizer。
 
@@ -730,6 +737,8 @@ class ReconstructionStage(BaseStage):
         偶发退回二维默认方向。
         """
 
+        display_frame = AnatomicalDisplayFrame.from_plan(plan)
+        display_frame_uid = display_frame.uid if display_frame is not None else None
         localizer_geometry_metadata: dict[str, str] | None = None
         if localizer_render is not None:
             with resource_operation(
@@ -738,6 +747,8 @@ class ReconstructionStage(BaseStage):
                 localizer_geometry_metadata = self._localizer_geometry_metadata(
                     localizer_render.background_image,
                 )
+                if display_frame is not None:
+                    localizer_geometry_metadata = display_frame.localizer_metadata(localizer_geometry_metadata)
 
         if self.parallel and len(windows) > 1:
             worker_count = min(len(windows), self.max_window_workers)
@@ -752,6 +763,7 @@ class ReconstructionStage(BaseStage):
                 futures = [
                     executor.submit(
                         self._write_window_series,
+                        display_frame=display_frame,
                         sampled_slices=sampled_slices,
                         window=window,
                         output_dir=output_dirs[window.name],
@@ -769,6 +781,7 @@ class ReconstructionStage(BaseStage):
             DebugLog(f"    [2] 窗位串行处理: {len(windows)} 个窗位")
             for window in windows:
                 self._write_window_series(
+                    display_frame=display_frame,
                     sampled_slices=sampled_slices,
                     window=window,
                     output_dir=output_dirs[window.name],
@@ -779,7 +792,7 @@ class ReconstructionStage(BaseStage):
                 )
 
         if localizer_render is None or localizer_geometry_metadata is None:
-            return
+            return display_frame_uid
 
         DebugLog(
             "    [3] Localizer冻结几何并串行写出: "
@@ -803,6 +816,7 @@ class ReconstructionStage(BaseStage):
                     source_metadata=source_metadata,
                     plan=plan,
                 )
+        return display_frame_uid
 
     @classmethod
     def _build_plan_localizer(
@@ -875,42 +889,21 @@ class ReconstructionStage(BaseStage):
             plan,
             axes,
         )
-        center_indices = [
-            image.TransformPhysicalPointToContinuousIndex((
-                float(planned_slice["center"]["x"]),
-                float(planned_slice["center"]["y"]),
-                float(planned_slice["center"]["z"]),
-            ))
-            for planned_slice in plan.get("slices", [])
-        ]
-        if not center_indices:
+        if not plan.get("slices"):
             return None
-        localizer_reference = plan.get("localizer_reference")
-        if localizer_reference:
-            reference_index = image.TransformPhysicalPointToContinuousIndex((
-                float(localizer_reference["x"]),
-                float(localizer_reference["y"]),
-                float(localizer_reference["z"]),
-            ))
-            fixed_index = int(round(float(reference_index[fixed_axis])))
+        if (localizer_surface is None and plan.get("display_anatomical_frame")
+                and plan.get("localizer_plane")):
+            # 标准画布已在最终网格从同侧 CT 采样一次；避免再插值使骨皮质模糊。
+            representative_slice = sample_anatomical_localizer(image, plan)
+            stack_axis, line_axis, fixed_axis = 0, 1, 2
         else:
-            # 没有目标参考点时，使用切片中心中位数作为确定性回退。
-            fixed_index = int(round(float(np.median([
-                index_xyz[fixed_axis] for index_xyz in center_indices
-            ]))))
-        fixed_index = min(max(fixed_index, 0), image.GetSize()[fixed_axis] - 1)
-        if localizer_surface is not None:
-            representative_slice = localizer_surface.sample(image)
-        else:
-            roi_index = [0, 0, 0]
-            roi_size = list(image.GetSize())
-            roi_index[fixed_axis] = fixed_index
-            roi_size[fixed_axis] = 1
-            representative_slice = sitk.RegionOfInterest(image, roi_size, roi_index)
-            representative_slice = sitk.Cast(representative_slice, sitk.sitkFloat32)
-        representative_slice = cls._refine_localizer_display_grid(
-            representative_slice, fixed_axis=fixed_axis,
-        )
+            if localizer_surface is not None:
+                representative_slice = localizer_surface.sample(image)
+            else:
+                representative_slice = cls._source_plane_localizer(image, plan, fixed_axis)
+            representative_slice = cls._refine_localizer_display_grid(
+                representative_slice, fixed_axis=fixed_axis,
+            )
         line_alpha_array = np.zeros(
             sitk.GetArrayViewFromImage(representative_slice).shape,
             dtype=np.float32,
@@ -968,6 +961,22 @@ class ReconstructionStage(BaseStage):
         )
 
     @staticmethod
+    def _source_plane_localizer(image, plan, fixed_axis):
+        """无部位显示帧的计划保留原图索引选层规则。"""
+        reference = plan.get("localizer_reference")
+        targets = [reference] if reference else [item["center"] for item in plan["slices"]]
+        indices = [
+            image.TransformPhysicalPointToContinuousIndex(tuple(float(target[k]) for k in "xyz"))
+            for target in targets
+        ]
+        fixed_index = int(round(float(np.median([point[fixed_axis] for point in indices]))))
+        roi_index = [0, 0, 0]
+        roi_index[fixed_axis] = min(max(fixed_index, 0), image.GetSize()[fixed_axis] - 1)
+        roi_size = list(image.GetSize())
+        roi_size[fixed_axis] = 1
+        return sitk.Cast(sitk.RegionOfInterest(image, roi_size, roi_index), sitk.sitkFloat32)
+
+    @staticmethod
     def _refine_localizer_display_grid(
         background: sitk.Image,
         *,
@@ -982,27 +991,9 @@ class ReconstructionStage(BaseStage):
         定位线随后在细网格重新绘制，不能缩放已烧线的粗网格图像。
         """
 
-        size = list(background.GetSize())
-        spacing = list(background.GetSpacing())
-        display_axes = [
-            axis for axis in range(3)
-            if axis != fixed_axis and size[axis] > 1
-        ]
-        if not display_axes:
+        size, spacing = refined_display_grid(background.GetSize(), background.GetSpacing(), fixed_axis)
+        if tuple(size) == background.GetSize():
             return background
-        finest_spacing = min(spacing[axis] for axis in display_axes)
-        coarse_axes = [
-            axis for axis in display_axes
-            if spacing[axis] > 2.0 * finest_spacing or spacing[axis] > 2.0
-        ]
-        if not coarse_axes:
-            return background
-        target_spacing = min(finest_spacing, 1.0)
-        for axis in coarse_axes:
-            span = (size[axis] - 1) * spacing[axis]
-            intervals = int(math.ceil(span / target_spacing))
-            size[axis] = intervals + 1
-            spacing[axis] = span / intervals
         return sitk.Resample(
             background, size, sitk.Transform(3, sitk.sitkIdentity), sitk.sitkLinear,
             background.GetOrigin(), spacing, background.GetDirection(),
@@ -1222,7 +1213,8 @@ class ReconstructionStage(BaseStage):
         line_alpha_slice.CopyInformation(representative_slice)
         background_slice = representative_slice
         direction = np.asarray(image.GetDirection(), dtype=float).reshape(3, 3)
-        if float(direction[2, 2]) > 0.0:
+        if fixed_axis != 2 and float(direction[2, 2]) > 0.0:
+            # 仅当源 z 轴实际显示时才翻转；标准部位画布已定向，z 仅有一层。
             # Localizer 降为二维后不能再依赖三维 z 轴确定头脚顺序，背景和
             # 覆盖掩膜必须执行完全相同的翻转，防止显示线条错位。
             background_slice = sitk.Flip(
@@ -1621,6 +1613,7 @@ class ReconstructionStage(BaseStage):
         series_uid: str,
         study_uid: str,
         source_metadata: Dict[str, str],
+        display_frame: AnatomicalDisplayFrame | None = None,
     ) -> None:
         """
         把一套已完成 MPR 的 HU 图像处理成一个窗位 DICOM 序列。
@@ -1653,6 +1646,7 @@ class ReconstructionStage(BaseStage):
                     slice_index=planned_slice.get("index"), window=getattr(window, "name", window),
                 ):
                     write_ct_dicom(
+                        display_frame=display_frame,
                         image=sampled_image,
                         output_path=output_path,
                         plan=plan,
@@ -1709,7 +1703,7 @@ class ReconstructionStage(BaseStage):
 
         write_start = time.perf_counter()
         windowed_background = apply_window_to_image(
-            sitk.Image(localizer_render.background_image),
+            extract_localizer_plane(localizer_render.background_image),
             window,
         )
         windowed_localizer = ReconstructionStage._blend_localizer_line(
@@ -1733,6 +1727,7 @@ class ReconstructionStage(BaseStage):
                 windowed_background=windowed_background,
                 line_alpha=localizer_render.line_alpha,
                 output_path=output_dir / "Localizer.png",
+                orientation=geometry_metadata["0020|0037"],
             )
         DebugLog(
             "    [重建性能] Localizer写出完成: "
@@ -1765,8 +1760,9 @@ class ReconstructionStage(BaseStage):
         windowed_background: sitk.Image,
         line_alpha: np.ndarray,
         output_path: Path,
+        orientation: str | None = None,
     ) -> None:
-        """把相同覆盖掩膜以红色抗锯齿线叠加到调试 PNG。"""
+        """调试 PNG 以红色画同一组定位线，并按最终阅片朝向显示四边字母。"""
 
         background = cls._localizer_array_2d(windowed_background)
         background_u8 = np.clip(
@@ -1787,6 +1783,8 @@ class ReconstructionStage(BaseStage):
             0.0,
             255.0,
         ).astype(np.uint8)
+        if orientation is not None:
+            rgb = annotate_localizer(rgb, orientation, windowed_background.GetSpacing(), upright=True)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         sitk.WriteImage(
             sitk.GetImageFromArray(rgb, isVector=True),

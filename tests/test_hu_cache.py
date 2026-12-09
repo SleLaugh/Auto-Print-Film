@@ -172,6 +172,10 @@ def test_cached_render_rewindows_hu_and_uses_current_identity_without_resampling
         assert float(dicom.SliceThickness) == plan["slice_thickness"]
         assert list(map(float, dicom.ImagePositionPatient)) == list(slices[0][1].GetOrigin())
         localizer = pydicom.dcmread(output_dir / "Localizer.dcm")
+        # 无定位参考点的旧计划直接重放原 HU 画框，方向仍经当前 DICOM 出口生成。
+        assert (localizer.Columns, localizer.Rows) == (7, 6)
+        np.testing.assert_allclose(localizer.ImagePositionPatient, [11.25, -20.5, 30.75])
+        assert "Stored pixel edges (top/right/bottom/left): L/P/R/A" in localizer.DerivationDescription
         assert localizer.PatientID == f"CURRENT-{run}"
         assert float(localizer.WindowCenter) == window.window_center
         uids.append((str(dicom.SeriesInstanceUID), str(dicom.SOPInstanceUID)))

@@ -42,6 +42,23 @@ def region():
     }}
 
 
+@pytest.mark.parametrize("percent", [None, 0, 50, 80.5, 100])
+def test_vrt_fill_percent_reaches_rotation_plan_without_changing_reference_field(percent):
+    from src.planning.vrt import build_vrt_plan
+    plane = config(FillPercent=percent)
+    assert Request("in", "out", plane_configs=[plane]).validate() == (True, None)
+    plan = build_vrt_plan("右膝关节", plane, region()).to_dict()
+    assert plan.get("fill_percent") == (percent or None)
+    assert plan["field_mm"] == build_vrt_plan("右膝关节", config(), region()).field_mm
+
+
+def test_vrt_plan_validation_rejects_unusable_stored_percentage():
+    from src.planning.vrt import build_vrt_plan, validate_vrt_plan
+    plan = build_vrt_plan("右膝关节", config(), region()).to_dict()
+    with pytest.raises(ValueError, match="FillPercent"):
+        validate_vrt_plan(dict(plan, fill_percent=125))
+
+
 @pytest.mark.parametrize("count", [1, 4, 12])
 def test_vrt_plan_uses_even_angles_and_region_frame(count):
     from src.planning.vrt import build_vrt_plan
@@ -69,19 +86,23 @@ def test_vrt_renders_asymmetric_hu_volume_in_patient_space():
     assert render_localizer(image, plan).max() > 100
 
 
-def test_planning_stage_uses_vrt_region_and_isolates_duplicate_plane(tmp_path):
+@pytest.mark.parametrize("pose", [{"method": "knee"}, {"method": "knee", "display_frame": "anatomical"}])
+def test_planning_stage_uses_vrt_region_and_isolates_duplicate_plane(tmp_path, pose):
     from src.core.context import ProcessingContext
     from src.stages.stage_planning import PlanningStage
     from src.stages.stage_reconstruction import ReconstructionStage
     request = Request("in", str(tmp_path), plane_configs=[config(), config(SliceImageCount=1)])
     context = ProcessingContext(request=request)
     context.results["localization"] = {"slice_rules": {"横状位": {"VRT": {"regions": ["knee"]}}}}
-    context.results["anatomical_analysis"] = {"anatomical_regions": {"knee": region()}}
+    context.results["anatomical_analysis"] = {
+        "anatomical_regions": {"knee": region()}, "anatomical_geometry": region(), "pose_config": pose,
+    }
     PlanningStage().execute(context)
     plans = context.get_result("planning")["plans"]
     assert [p["output_plane"] for p in plans] == ["横状位", "横状位1"]
     assert [len(p["angles_deg"]) for p in plans] == [4, 1]
     for plan in plans:
+        assert plan["display_anatomical_frame"]["left_right_axis"] == {"x": 1, "y": 0, "z": 0}
         ReconstructionStage._validate_plan(plan)
 
 
@@ -121,12 +142,13 @@ def test_knees_enable_all_vrt_orbits_with_anatomical_center():
     from src.config import load_slice_part_config
     for side in ("左", "右"):
         part = load_slice_part_config()["slice_parts"][side + "膝关节"]
+        assert part["localization"]["pose"]["display_frame"] == "anatomical"
         for plane in ("横状位", "冠状位", "矢状位"):
             region_name, = part["slice_rules"][plane]["VRT"]["regions"]
             assert part["localization"]["regions"][region_name]["vrt_center"] == "frame_origin"
 
 
-def test_reversed_orbit_reorders_views_without_mirroring(monkeypatch):
+def test_reversed_orbit_reorders_views_without_mirroring():
     from src.planning import vrt
     from src.reconstruction.vrt import render_views
 
@@ -135,8 +157,7 @@ def test_reversed_orbit_reorders_views_without_mirroring(monkeypatch):
     image = sitk.GetImageFromArray(voxels)
     image.SetOrigin((-9, -9, -9))
     forward = vrt.build_vrt_plan("右膝关节", config(), region()).to_dict()
-    monkeypatch.setitem(vrt._ORBIT_PRESETS, "横状位", (2, 1, 1, -1))
-    reverse = vrt.build_vrt_plan("右膝关节", config(), region()).to_dict()
+    reverse = vrt.build_vrt_plan("右膝关节", config(), region(), {"rotation_direction": "left_hand"}).to_dict()
     assert reverse["angles_deg"] == [0, -90, -180, -270]
     vrt.validate_vrt_plan(reverse)
     reference = list(render_views(image, forward))
@@ -224,3 +245,187 @@ def test_vrt_catalog_matches_enum_preflight_and_example_files():
         assert valid is item["availableInCurrentPipeline"]
         if not valid:
             assert mode.value in message and "尚未实现" in message
+
+
+@pytest.mark.parametrize("plane", ["横状位", "冠状位", "矢状位"])
+def test_localizer_projects_bone_away_from_the_central_slice(plane):
+    from src.planning.vrt import build_vrt_plan
+    from src.reconstruction.vrt import render_localizer
+
+    plan = build_vrt_plan("左膝关节", config(Plane=plane, SliceImageCount=1), region()).to_dict()
+    axis = np.array(plan["axis_lps"])
+    down = np.array(plan["initial_direction_lps"])
+    right = np.cross(down, -axis)
+    # 骨块在中心截面外 8 mm，并偏向定位图右下方。
+    z, y, x = np.mgrid[-16:17, -16:17, -16:17]
+    point = 8 * axis + 5 * right + 4 * down
+    bone = (x - point[0])**2 + (y - point[1])**2 + (z - point[2])**2 < 6
+    empty = np.full(bone.shape, -1000, dtype=np.int16)
+
+    def render(voxels):
+        image = sitk.GetImageFromArray(voxels)
+        image.SetOrigin((-16, -16, -16))
+        return render_localizer(image, plan)
+
+    anatomy = render(np.where(bone, np.int16(900), empty)) > render(empty)
+    yy, xx = np.where(anatomy)
+    assert len(xx) and xx.mean() > anatomy.shape[1] / 2 and yy.mean() > anatomy.shape[0] / 2
+
+
+def test_localizer_arrow_tracks_signed_frame_order_and_single_view():
+    from src.reconstruction.vrt_localizer import draw_orbit
+
+    black = np.zeros((256, 256), dtype=np.uint8)
+    forward = draw_orbit(black, [0, 90, 180, 270], axes=np.eye(3), ray_sign=1)
+    reverse = draw_orbit(black, [0, -90, -180, -270], axes=np.eye(3), ray_sign=1)
+    single = draw_orbit(black, [0], axes=np.eye(3), ray_sign=1)
+    # 圆圈外左右上方的两个小区，只可能出现翻页弧箭头。
+    for image, left, right in [(forward, False, True), (reverse, True, False), (single, False, False)]:
+        assert bool(image[24:34, 78:87].max()) == left
+        assert bool(image[24:34, 169:178].max()) == right
+        assert image[61:66, 126:130].max() > 127  # 0° 直线始终从上方向内。
+    assert single[126:130, 64:70].max() == 0
+    assert forward[126:130, 64:70].max() > 127
+
+@pytest.mark.parametrize("count", [7, 72])
+def test_vrt_localizer_small_field_and_fractional_or_dense_angles(count):
+    from src.reconstruction.vrt_localizer import draw_orbit
+
+    white = np.full((32, 32), 255, dtype=np.uint8)
+    angles = -np.arange(count) * 360.0 / count
+    result = draw_orbit(white, angles, axes=np.eye(3), ray_sign=1)
+    assert result.dtype == np.uint8 and result.shape == (192, 192)
+    assert result.min() < 128 and result.max() == 255
+
+
+@pytest.mark.parametrize("ray_sign", [-1, 1])
+@pytest.mark.parametrize("turn", [-1, 1])
+def test_dense_localizer_keeps_zero_degree_label_clear_at_wraparound(ray_sign, turn):
+    from src.reconstruction.vrt_localizer import draw_orbit
+
+    black = np.zeros((192, 192), dtype=np.uint8)
+    single = draw_orbit(black, [0], axes=np.eye(3), ray_sign=ray_sign)
+    angles = turn * np.arange(61) * 360 / 61
+    dense = draw_orbit(black, angles, axes=np.eye(3), ray_sign=ray_sign)
+    # 这块区域只包含 0° 数字。靠近一周末端的角度文字也应与它留有间隔。
+    label = np.s_[16:31, 87:104]
+    assert single[label].max() > 0
+    np.testing.assert_array_equal(dense[label], single[label])
+
+
+@pytest.mark.parametrize(("axis", "down", "view", "edges"), [
+    ([0, 0, 1], [0, 1, 0], "F→H", ("A", "L", "P", "R")),
+    ([0, 1, 0], [0, 0, -1], "A→P", ("H", "L", "F", "R")),
+    ([1, 0, 0], [0, 0, -1], "R→L", ("H", "A", "F", "P")),
+    ([0, 0, -1], [0.6, 0.8, 0], "H→F", ("A", "R", "P", "L")),
+    ([0, 0, 1], [2**-0.5, 2**-0.5, 0], "F→H", ("RA", "LA", "LP", "RP")),
+])
+def test_localizer_view_and_top_right_bottom_left_follow_patient_lps(axis, down, view, edges):
+    from src.reconstruction.vrt_localizer import localizer_axes, orientation_labels
+
+    axes = localizer_axes({"axis_lps": axis, "initial_direction_lps": down, "localizer_entry": "from_negative_axis"})
+    assert orientation_labels(axes) == (view, edges)
+
+
+def test_localizer_orientation_is_visible_even_if_only_one_view():
+    from src.reconstruction.vrt_localizer import draw_orbit
+
+    black = np.zeros((192, 192), dtype=np.uint8)
+    for angles in ([0], [0, -90, -180, -270]):
+        image = draw_orbit(black, angles, axes=np.eye(3), ray_sign=1)
+        assert not image[:25, :49].any()
+        for patch in (image[:16, 86:106], image[-16:, 86:106],
+                      image[85:107, :18], image[85:107, -18:]):
+            assert patch.max() == 255
+            assert np.any((patch > 0) & (patch < 255))
+
+
+@pytest.mark.parametrize(("entry", "look", "edges"), [
+    (None, "H→F", ("A", "R", "P", "L")),
+    ("from_positive_axis", "H→F", ("A", "R", "P", "L")),
+    ("from_negative_axis", "F→H", ("A", "L", "P", "R")),
+])
+def test_entry_side_is_independent_of_the_formal_camera(entry, look, edges):
+    from types import SimpleNamespace
+    from src.planning.vrt import VolumeRenderPlanner
+    from src.reconstruction.vrt import camera_axes
+    from src.reconstruction.vrt_localizer import localizer_axes, orientation_labels
+
+    rule = {"regions": ["knee"]}
+    if entry is not None:
+        rule["localizer_entry"] = entry
+    target = {"slice_rules": {"横状位": {"VRT": rule}}, "anatomical_regions": {"knee": region()}}
+    request = SimpleNamespace(slice_part=SimpleNamespace(value="左膝关节"), plane_configs=[config()])
+    plan = VolumeRenderPlanner().build_plans(request, target).plans[0].to_dict()
+    assert plan["localizer_entry"] == (entry or "from_positive_axis")
+    axes = localizer_axes(plan)
+    assert orientation_labels(axes) == (look, edges)
+    np.testing.assert_allclose(np.linalg.det(axes), 1)
+    # 第一张从髌骨往膝窝看；所有正式视图的画面上方均为头侧。
+    np.testing.assert_allclose(camera_axes(plan, 0)[:, 2], [0, 1, 0])
+    for angle in plan["angles_deg"]:
+        np.testing.assert_allclose(-camera_axes(plan, angle)[:, 1], [0, 0, 1])
+
+def test_changing_entry_mirrors_screen_turn_and_freezes_real_angles():
+    from src.reconstruction.vrt_localizer import draw_orbit
+
+    black = np.zeros((256, 256), dtype=np.uint8)
+    for rotation in (1, -1):
+        angles = [0, 90 * rotation, 180 * rotation, 270 * rotation]
+        for entry_sign in (-1, 1):
+            image = draw_orbit(black, angles, axes=np.eye(3), ray_sign=entry_sign)
+            assert bool(image[24:34, 78:87].max()) == (rotation * entry_sign < 0)
+            assert bool(image[24:34, 169:178].max()) == (rotation * entry_sign > 0)
+
+
+def test_configurable_first_view_changes_only_requested_camera_components():
+    from src.planning.vrt import build_vrt_plan
+    from src.reconstruction.vrt import camera_axes
+
+    plan = build_vrt_plan("左膝关节", config(), region(), {
+        "first_view_from": "left", "rotation_direction": "left_hand",
+        "localizer_entry": "from_negative_axis",
+    }).to_dict()
+    assert plan["angles_deg"] == [0, -90, -180, -270]
+    np.testing.assert_allclose(camera_axes(plan, 0)[:, 2], [-1, 0, 0])
+    np.testing.assert_allclose(camera_axes(plan, -90)[:, 2], [0, 1, 0], atol=1e-12)
+    assert plan["localizer_entry"] == "from_negative_axis"
+
+
+@pytest.mark.parametrize(("key", "bad_value"), [
+    ("first_view_from", "head"), ("first_view_from", "unknown"),
+    ("rotation_direction", "clockwise"), ("localizer_entry", "unknown"),
+])
+def test_body_config_rejects_invalid_vrt_camera(key, bad_value):
+    from src.config import load_slice_part_config, validate_slice_part_config
+
+    settings = load_slice_part_config()
+    settings["slice_parts"]["左膝关节"]["slice_rules"]["横状位"]["VRT"][key] = bad_value
+    with pytest.raises(ValueError, match=key):
+        validate_slice_part_config(settings)
+
+
+@pytest.mark.parametrize("plane", ["横状位", "冠状位", "矢状位"])
+@pytest.mark.parametrize("entry", ["from_positive_axis", "from_negative_axis"])
+def test_bilateral_localizer_uses_anatomical_letters_across_scan_obliquity(plane, entry):
+    from src.planning.vrt import build_vrt_plan
+    from src.reconstruction.vrt import render_localizer
+    from src.reconstruction.vrt_dicom import _description
+
+    empty = sitk.GetImageFromArray(np.full((23, 23, 23), -1000, dtype=np.int16))
+    empty.SetOrigin((-11, -11, -11))
+    def make_plan(part, rotation):
+        target = region()
+        c, s = np.cos(rotation), np.sin(rotation)
+        rows = ([c, s, 0], [-s, c, 0], [0, 0, 1])
+        for key, row in zip(("left_right_axis", "anterior_posterior_axis", "superior_inferior_axis"), rows):
+            target["global_frame"][key] = dict(zip("xyz", row))
+        return build_vrt_plan(part, config(Plane=plane), target, {"localizer_entry": entry}).to_dict()
+
+    left = make_plan("左膝关节", np.deg2rad(27))
+    right = make_plan("右膝关节", np.deg2rad(-46))
+    np.testing.assert_array_equal(render_localizer(empty, left), render_localizer(empty, right))
+    for plan in (left, right):
+        assert "label frame=anatomical" in _description(plan, None)
+        if plane == "横状位" and entry == "from_positive_axis":
+            assert "edges(top,right,bottom,left)=A,R,P,L" in _description(plan, None)

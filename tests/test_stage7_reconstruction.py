@@ -32,6 +32,67 @@ from src.utils.Logger_utils import _logger_manager
 class Stage7ReconstructionTest(unittest.TestCase):
     """覆盖第七阶段平面堆栈、CPR、定位图和 DICOM 写出。"""
 
+    def test_oblique_knee_mpr_exports_views_and_localizer_in_one_rigid_frame(self):
+        from src.reconstruction.hu_cache import initialize_hu_cache
+        from src.stages.stage_reporting import ReportingStage
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            context = self._make_context_with_one_plan(temp_dir, window_presets=["骨窗", "脑窗"])
+            plan = context.get_result("planning")["plans"][0]
+            angle = np.deg2rad(58)
+            axes = np.array([[np.cos(angle), np.sin(angle), 0],
+                             [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
+            origin = np.array([2., 2., 3.])
+            plan["localizer_reference"] = dict(zip("xyz", origin))
+            for item in plan["slices"]:
+                for field, direction in zip(("row_dir", "col_dir", "normal"), axes):
+                    item[field] = dict(zip("xyz", direction))
+            source = {"0020|0052": "1.2.3.4", "0020|000d": "1.2.3"}
+            context.set_result("preprocessing", {"source_dicom_metadata": source})
+            stage = ReconstructionStage()
+            image = self._make_ramp_image((8, 8, 8))
+            stage._execute_plan(image, plan, root / "source", "1.2.3", source)
+            plan["slice_part"] = "右膝关节"
+            plan["display_anatomical_frame"] = {
+                "origin": dict(zip("xyz", origin)),
+                **{key: dict(zip("xyz", axis)) for key, axis in zip(
+                    ("left_right_axis", "anterior_posterior_axis", "superior_inferior_axis"), axes,
+                )},
+            }
+            cache = root / "cache"
+            initialize_hu_cache(cache, [plan])
+            output_record = stage._execute_plan(
+                image, plan, root / "corrected", "1.2.3", source, hu_cache_dir=cache,
+            )
+            stage._render_cached_hu(context, cache)
+            all_frames = set()
+            for output in (root / "corrected", Path(context.request.output_dir)):
+                frames = set()
+                for path in output.rglob("*.dcm"):
+                    ds = pydicom.dcmread(path)
+                    before = pydicom.dcmread(root / "source" / path.relative_to(output))
+                    np.testing.assert_array_equal(ds.pixel_array, before.pixel_array)
+                    pos = axes @ (np.asarray(before.ImagePositionPatient) - origin)
+                    rows = np.reshape(before.ImageOrientationPatient, (2, 3)) @ axes.T
+                    np.testing.assert_allclose(ds.ImagePositionPatient, pos, atol=1e-6)
+                    np.testing.assert_allclose(ds.ImageOrientationPatient, rows.ravel(), atol=1e-6)
+                    self.assertAlmostEqual(float(ds.SliceLocation), pos @ np.cross(*rows), places=6)
+                    if path.stem.isdecimal():
+                        np.testing.assert_allclose(rows, np.eye(3)[:2], atol=1e-6)
+                    self.assertIn("anatomical", ds.DerivationDescription)
+                    frames.add(ds.FrameOfReferenceUID)
+                self.assertEqual(len(frames), 1)
+                self.assertTrue(frames.isdisjoint({source["0020|0052"], *all_frames}))
+                all_frames.update(frames)
+            path = Path(output_record["window_outputs"]["骨窗"]) / "Localizer.dcm"
+            ds = pydicom.dcmread(path)
+            ds.FrameOfReferenceUID = source["0020|0052"]
+            ds.save_as(path, enforce_file_format=True)
+            validation = ReportingStage._validate_reconstruction({"outputs": [output_record]})
+            self.assertFalse(validation["valid"])
+            self.assertTrue(any("FrameOfReferenceUID" in error for error in validation["errors"]))
+
     def test_knee_mpr_series_and_localizer_have_same_verified_laterality(self):
         for part, side in (("左膝关节", "L"), ("右膝关节", "R"), ("颈椎", None)):
             with self.subTest(part=part), tempfile.TemporaryDirectory() as temp_dir:
@@ -45,6 +106,8 @@ class Stage7ReconstructionTest(unittest.TestCase):
                 for path in files:
                     tags = pydicom.dcmread(path, stop_before_pixels=True)
                     self.assertEqual(getattr(tags, "Laterality", None), side)
+                    if side:
+                        self.assertTrue(tags.SeriesDescription.startswith(part))
 
     @staticmethod
     def _max_line_fit_residual(points_zyx: np.ndarray) -> float:
@@ -409,8 +472,8 @@ class Stage7ReconstructionTest(unittest.TestCase):
         def plan(center_x, center_z):
             return {
                 "plane": "横状位",
-                "localizer_plane": "矢状位",
-                "localizer_reference": {"x": 3.0, "y": 4.0, "z": 4.0},
+                "slice_part": "腰椎", "slice_type": "椎间隙", "localizer_plane": "矢状位",
+                "localizer_reference": {"x": 3.0, "y": 1.0, "z": 5.0},
                 "extent_mm": {"width": 6.0, "height": 6.0},
                 "slices": [{
                     "index": 1,
@@ -424,6 +487,10 @@ class Stage7ReconstructionTest(unittest.TestCase):
         first = ReconstructionStage._build_plan_localizer(image, plan(1.0, 2.0))
         second = ReconstructionStage._build_plan_localizer(image, plan(6.0, 6.0))
 
+        for localizer in (first, second):
+            self.assertEqual(localizer.GetSize(), (8, 8))
+            np.testing.assert_allclose(np.fromstring(localizer.GetMetaData("0020|0032"), sep=chr(92)),
+                                       [3, 0, 7])
         self.assertEqual(
             float(np.median(sitk.GetArrayFromImage(first))),
             300.0,

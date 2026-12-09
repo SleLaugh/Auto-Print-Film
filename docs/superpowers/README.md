@@ -9,7 +9,7 @@
 | 框架、八阶段流水线、任务状态、预检、产物管理 | `architecture/README.md` | 改跨阶段契约时继续读八阶段拆分设计 |
 | 回正与区域配置、组合上下界、现有格式迁移 | [回正与区域配置分离设计](architecture/2026-11-18-回正与区域配置分离设计.md) | 包含字段职责、阶段交接与腹部/四肢扩展边界 |
 | VRT 渲染方式、中文枚举和 Web 示例图 | [方案与示例](modules/viewer/VRT渲染方案/README.md) | 全部位共用，区分已实现和待实现方式 |
-| 四肢横状位、VRT 与共同前处理 | [四肢横状位与 VRT 接入设计](architecture/2026-12-08-四肢横状位与VRT设计.md) | 膝关节试点、VRT 三状位相机与现场待确认事项 |
+| 四肢横状位、VRT 与共同前处理 | [四肢横状位与 VRT 接入设计](architecture/2026-12-08-四肢横状位与VRT设计.md) | 新增四肢的标准体位显示、双侧验收、VRT 首图观察侧与定位图进入端；正式视角的上下居中、防裁切和整圈占比见[取景设计](modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md#各倍率正式视角上下居中) |
 | 请求参数、状位配置、外部接口契约 | `architecture/README.md` | 重点读状位配置请求设计 |
 | 跨序列缓存、相同影像与切割方案的命中条件 | [相同影像序列的缓存复用](../series-reuse.md) | 区分分割命中与完整方案命中 |
 | 持久缓存、按模型复用分割、缓存失效边界 | `architecture/2026-10-08-预处理与分割缓存设计.md` | 缓存不是整任务断点续跑 |
@@ -17,7 +17,7 @@
 | 批量脚本、并发病例、FillPercent 配置透传 | `architecture/2026-10-08-批量执行与配置透传设计.md` | 不读取 launch.json |
 | 普通 MPR 共同画框裁边与旧行为恢复、整组倍率、肺髋原画框 | `modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md` | 共框普通 MPR 在 FillPercent 为 0、null 或省略时按全组有效行并集裁边；肺髋保源画布、逐层居中及椎间隙沿用各自取景规则 |
 | GDCM、SimpleITK、DICOM 写盘并发安全 | `architecture/README.md` + `modules/dicom/README.md` | 写盘锁属于跨模块约束 |
-| DICOM 文件名、定位图、InstanceNumber | `modules/dicom/README.md` | 不涉及 MPR 几何时不读 reconstruction |
+| DICOM 文件名、四肢定位图居中与全局四向、InstanceNumber | `modules/dicom/README.md` | 不涉及 MPR 几何时不读 reconstruction |
 | 第三至五阶段校正、label/bbox、解剖几何 | `modules/localization/README.md` | 只处理目标范围或四棱柱时从这里开始 |
 | 第六/七阶段切片规划、MPR 和 CPR 重建 | `modules/reconstruction/README.md` | 含颈椎横状位 MPR 垂直整体长轴的专属坐标与完整覆盖规则 |
 | 切片中心覆盖、层间距、首尾扩展 | `modules/slicing/README.md` | 当前规则以后 2026-07-20 覆盖设计为准 |

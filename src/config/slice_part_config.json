@@ -46,7 +46,7 @@
                 "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 947}]
             },
             "localization": {
-                "pose": {"method": "knee", "labels": ["femur_left", "patella", "tibia", "fibula"]},
+                "pose": {"method": "knee", "display_frame": "anatomical", "labels": ["femur_left", "patella", "tibia", "fibula"]},
                 "regions": {
                     "default": {
                         "type": "whole_range",
@@ -60,14 +60,14 @@
                 }
             },
             "slice_rules": {
-                "冠状位": {"VRT": {"regions": ["default"]}},
-                "矢状位": {"VRT": {"regions": ["default"]}},
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
                 "横状位": {
-                    "VRT": {"regions": ["default"]},
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
                     "MPR": {
                         "regions": ["default"],
                         "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
-                        "localizer_plane": "矢状位"
+                        "localizer_plane": "冠状位"
                     }
                 }
             }
@@ -78,7 +78,7 @@
                 "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 947}]
             },
             "localization": {
-                "pose": {"method": "knee", "labels": ["femur_right", "patella", "tibia", "fibula"]},
+                "pose": {"method": "knee", "display_frame": "anatomical", "labels": ["femur_right", "patella", "tibia", "fibula"]},
                 "regions": {
                     "default": {
                         "type": "whole_range",
@@ -92,14 +92,14 @@
                 }
             },
             "slice_rules": {
-                "冠状位": {"VRT": {"regions": ["default"]}},
-                "矢状位": {"VRT": {"regions": ["default"]}},
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
                 "横状位": {
-                    "VRT": {"regions": ["default"]},
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
                     "MPR": {
                         "regions": ["default"],
                         "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
-                        "localizer_plane": "矢状位"
+                        "localizer_plane": "冠状位"
                     }
                 }
             }

@@ -448,6 +448,9 @@ class DocumentationConsistencyTests(unittest.TestCase):
                 ):
                     continue
                 target = unquote(target.split("#", 1)[0])
+                # 本机验收产物独立于仓库，CI 只校验随仓库交付的相对链接。
+                if Path(target).is_absolute():
+                    continue
                 resolved = (path.parent / target).resolve()
                 if not resolved.exists():
                     missing_links.append(

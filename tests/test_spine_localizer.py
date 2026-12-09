@@ -391,11 +391,15 @@ class SpineLocalizerTest(unittest.TestCase):
         plan = self._plan(image)
         plan["offset_axis"] = {"x": 1.0, "y": 0.0, "z": 0.0}
         plan["offsets_mm"] = [-3.25, 0.0, 3.25]
+        plan["localizer_reference"] = self._physical(image, (4, 16, 2)).to_dict()
         plan["curve_spacing_mm"] = 0.5
         render = ReconstructionStage._build_plan_localizer_render(image, plan)
         fixed_render = ReconstructionStage._build_curved_plan_localizer_render(image, plan)
 
         self.assertIsNotNone(render)
+        self.assertEqual(render.background_image.GetSize(), (31, 13))
+        np.testing.assert_allclose(
+            np.fromstring(render.background_image.GetMetaData("0020|0032"), sep=chr(92)), [0, 16, 12])
         np.testing.assert_array_equal(render.line_alpha, fixed_render.line_alpha)
         self.assertGreater(float(np.max(render.line_alpha[:, 12])), 0.5)
         self.assertGreater(float(np.max(render.line_alpha[:, 15])), 0.5)
@@ -448,6 +452,7 @@ class SpineLocalizerTest(unittest.TestCase):
 
         image = self._image(transformed=True)
         plan = self._plan(image, slice_type="MPR")
+        plan["localizer_reference"] = self._physical(image, (4, 16, 2)).to_dict()
         anatomy = self._anatomy({
             "vertebrae_C2": self._annotation(image, (15, 5, 2)),
             "vertebrae_C3": self._annotation(image, (15, 17, 6)),
@@ -480,6 +485,10 @@ class SpineLocalizerTest(unittest.TestCase):
                                                expected_position, atol=1e-9, rtol=0)
                     np.testing.assert_allclose(dataset.ImageOrientationPatient,
                                                expected_orientation, atol=1e-9, rtol=0)
+                    np.testing.assert_allclose(dataset.ImagePositionPatient,
+                                               image.TransformIndexToPhysicalPoint((0, 16, 0)))
+                    self.assertIn("Stored pixel edges (top/right/bottom/left): H/P/F/A",
+                                  dataset.DerivationDescription)
                     self.assertEqual(dataset.pixel_array.shape, render.line_alpha.shape)
                     self.assertNotIn("SpatialLocationsPreserved", dataset)
                     if following:

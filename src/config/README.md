@@ -269,7 +269,7 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 | --- | --- | --- |
 | `brain` | `labels` | 脑区标签，沿用脑部形态回正。 |
 | `lung` | `labels` | 肺区标签，沿用肺部回正及既有可选辅助证据。 |
-| `knee` | `labels` | 选侧股骨、髌骨、胫骨、腓骨；同侧完整 CT 体表用于清理。 |
+| `knee` | `labels` | 同侧股骨与胫骨必须可信配对。髌骨与腓骨有可靠分割时参与回正、取景及侧别复核。使用同侧完整 CT 体表清理。 |
 | `hip` | `roles.left`、`roles.right` | 左、右髋骨别名；无需在 `labels` 重复填写。 |
 | `spine` | `labels`、`roles.start`、`roles.end` | `labels` 显式列出参与回正的椎体；端点角色用于方向参考，必须包含在 `labels` 中。 |
 
@@ -361,17 +361,42 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 `slice_rules` 定义“状位 + 切法”的能力矩阵。支持的状位和切法只有：
 
 - 状位：`横状位`、`冠状位`、`矢状位`；
-- 切法：`MPR`、`CPR`、`椎间隙`、`VRT`。VRT 的每个状位规则仅需 `regions`，引用一个 `whole_range`。区域可选 `vrt_center`，默认 `region_midpoint` 使用区域中点，`frame_origin` 使用回正时已定位的解剖帧原点。仅在原点代表部位目标时选用后者。左右膝的三个状位共用同一区域和标志点。
+- 切法：`MPR`、`CPR`、`椎间隙`、`VRT`。VRT 的每个状位规则必须提供 `regions`，引用一个 `whole_range`。区域可选 `vrt_center`，默认 `region_midpoint` 使用区域中点，`frame_origin` 使用回正时已定位的解剖帧原点。仅在原点代表部位目标时选用后者。左右膝的三个状位共用同一区域和标志点。
+
+四肢接入时在 `localization.pose` 显式配置 `"display_frame": "anatomical"`。这会让数字 MPR 使用本侧解剖参考系；VRT 采样和方向标注也使用本侧回正帧。旧的 `method: knee` 配置省略该字段时同样按本侧标准体位显示；其他已有部位省略时沿用源坐标。左右膝的解剖标志和新增四肢的验收步骤见[四肢标准体位交付规则](../../docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md#所有四肢默认以本侧标准解剖体位交付)。
 
 #### 给部位启用 VRT
 
-1. **已有部位**。在 `slice_parts.<部位>.slice_rules.<状位>` 下增加 `"VRT": {"regions": ["default"]}`。`default` 要替换为该部位实际定义的 `whole_range` 区域名。每个需要开放的状位分别登记。仅此变更即可将已启用部位的组合加入 Python 能力表。
+1. **已有部位**。在 `slice_parts.<部位>.slice_rules.<状位>` 下增加 VRT 规则，按下表显式登记三个方向选项。`default` 要替换为该部位实际定义的 `whole_range` 区域名。每个需要开放的状位分别登记。仅此变更即可将已启用部位的组合加入 Python 能力表。
 2. **全新部位名**。先将含侧别的协议名称加入 [SlicePartEnum](../models/enums.py)，CLI 和 JSON 请求都按此枚举解析。再配置 `enabled`、`model_rules`、`localization.pose`、`localization.regions` 和状位规则。若使用新权重，还要核对实际模型及推理环境。通过服务端调用时还要核对相应 DTO 和枚举。
-3. **取景与前处理**。VRT 读取所选区域的 `global_frame`，以 `vrt_center` 确定中心。专用于 MPR 的局部斜切角由 MPR 使用。区域标签用于确定取景范围；「骨骼灰度」对工作 CT 进行体渲染，画面中的其他高密度组织也可能显现。新部位的选侧、回正或清理若无法复用现有方法，需先补上游处理并用病例验证，再启用对应规则。
+3. **取景与前处理**。VRT 读取所选区域的 `global_frame`，以 `vrt_center` 确定解剖旋转轴经过的中心和定位图中心。专用于 MPR 的局部斜切角由 MPR 使用。区域标签决定基础视野。「骨骼灰度」按清理后工作 CT 的可渲染结构确定正式图的上下中心和防裁视野，保留的其他高密度组织也参与取景。新部位的选侧、回正或清理若无法复用现有方法，需先补上游处理并用病例验证，再启用对应规则。
+
+以左膝横状位为例：
+
+```json
+{
+    "VRT": {
+        "regions": ["default"],
+        "first_view_from": "anterior",
+        "rotation_direction": "right_hand",
+        "localizer_entry": "from_positive_axis"
+    }
+}
+```
+
+| 选项 | 取值及默认行为 |
+| --- | --- |
+| `first_view_from` | 首张正式视图的观察者所在侧，可选 `anterior`、`posterior`、`left`、`right`、`head`、`foot`。该方向须垂直于旋转轴。默认横状位为 `anterior`，冠、矢状位为 `head`。 |
+| `rotation_direction` | `right_hand`（默认）和 `left_hand` 分别表示绕解剖轴按右手正角或负角依次出图。屏幕上的顺逆时针同时取决于定位底图的观察侧。 |
+| `localizer_entry` | `from_positive_axis`（默认）从该状位解剖轴的正侧看向负侧，`from_negative_axis` 从相反一端进入。横、冠、矢状位的正侧依次为头侧、后侧、患者左侧。仅作用于定位图。 |
+
+新增四肢启用横状位 MPR 时，同时将 `localizer_plane` 设为 `冠状位`，配置标准解剖显示，在 `src.models.enums.LIMB_SLICE_PARTS` 登记部位，并定义本侧目标中心。左右分侧及出片验收见[四肢定位图约定](../../docs/superpowers/architecture/2026-12-08-四肢横状位与VRT设计.md#新增四肢的定位图与验收)。
+
+三个选项均读取当前部位的回正解剖帧。旧配置省略时沿用上述默认；新增四肢部位时逐状位写出具体取值。
 
 各部位共用[中文渲染方式枚举和示例](../../docs/superpowers/modules/viewer/VRT渲染方案/README.md)，请求在 `RenderMode` 中指定名称。
 
-VRT 定位图由状位预设生成。下面的外扩和定位图字段适用于 MPR、CPR 与椎间隙规则。
+VRT 的显示占比在请求的 `plane_configs[].FillPercent` 中指定，每组旋转视角按同一倍率取景。VRT 定位图由上述相机配置生成，保留完整视野。下面的外扩和定位图字段适用于 MPR、CPR 与椎间隙规则。
 
 | 字段 | 说明 |
 | --- | --- |
@@ -541,7 +566,7 @@ slice_target_size_mm只记录每层诊断。实际间距字段为output_spacing_
 | 全脊柱 | 是 | `C2`–`S1` 整体范围 | 横 MPR、冠 MPR/CPR、矢 MPR/CPR |
 | 肺部 | 是 | `lung`–`lung` 整体范围 | 横 MPR、冠 MPR、矢 MPR |
 | 骶骨 | 否 | — | — |
-| 左膝关节、右膝关节 | 是 | 同侧四骨可见范围，按股胫纵轴和髌骨前向回正 | 横 MPR、三状位 VRT |
+| 左膝关节、右膝关节 | 是 | 同侧已确认骨的可见范围，按股胫纵轴和可用前后标志回正 | 横 MPR、三状位 VRT |
 | 髋骨 | 是 | `hip_left`–`hip_right` 整体范围 | 横 MPR、冠 MPR、矢 MPR |
 | 上腹部 | 是 | 肝上界至双髋较高上界；横向使用区域内体表 | 横 MPR、冠 MPR、矢 MPR |
 | 下腹部 | 是 | 双肾较高上界向头侧 30 mm 至双股骨较高上界；横向使用区域内体表 | 横 MPR、冠 MPR、矢 MPR |

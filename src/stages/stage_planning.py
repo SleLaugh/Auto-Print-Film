@@ -76,6 +76,10 @@ class PlanningStage(BaseStage):
             ).append(plane_config)
 
         DebugLog("  [2] build_plans: 生成并展开切片计划...")
+        pose = prev_result.get("pose_config") or {}
+        # 兼容现场旧版膝关节配置；其他既有部位保持源坐标交付。
+        default_frame = "anatomical" if pose.get("method") == "knee" else "source"
+        anatomical_display = pose.get("display_frame", default_frame) == "anatomical"
         plans = []
         all_warnings = []
         planner_names = []
@@ -98,7 +102,15 @@ class PlanningStage(BaseStage):
             for plan in partial_result.plans:
                 if plan.output_plane and plan.output_plane != plan.plane:
                     plan.plan_id = f"{plan.plan_id}_{plan.config_id}"
-                plans.append(plan.to_dict())
+                planned = plan.to_dict()
+                if anatomical_display and planned["slice_type"] in {"MPR", "VRT"}:
+                    # 采样计划始终保留源 LPS；写盘阶段按同一组已核验的部位三轴变换显示几何。
+                    frame = prev_result["anatomical_geometry"]["global_frame"]
+                    planned["display_anatomical_frame"] = {
+                        key: frame[key] for key in
+                        ("origin", "left_right_axis", "anterior_posterior_axis", "superior_inferior_axis")
+                    }
+                plans.append(planned)
             all_warnings.extend(partial_result.warnings)
         planner_name = "+".join(planner_names)
         if "VRT" in grouped_configs:

@@ -4,57 +4,72 @@ import numpy as np
 import SimpleITK as sitk
 from scipy import ndimage
 
-from src.anatomy.knee import select_knee
+from src.anatomy.knee import femorotibial_axis, patellar_reference, select_knee
 from src.models import (
     AnatomicalBounds, AnatomicalFrame, AnatomicalGeometryResult, AxisBounds, Point3D,
 )
 
 
+def _distal_femoral_reference(femur, si, diagnostics):
+    """取股骨远端面上方 10 mm 带，按其横向宽轴估计旋转。截面近圆时采用患者后向投影。"""
+    heights = femur @ si
+    # 从下侧 1% 分位起算，减轻孤立远端体素的影响；nearest 保证至少有一个实测高度。
+    low = np.percentile(heights, 1, method="nearest")
+    # 同一物理层经过轴序变换后可能只有浮点末位不同，仍完整纳入带边界。
+    section = femur[(heights >= low - 1e-6) & (heights <= low + 10.0 + 1e-6)]
+    diagnostics["distal_femur_si_interval_mm"] = [float(low), float(low + 10.0)]
+    center = section.mean(axis=0)
+    centered = section - center
+    transverse = centered - np.outer(centered @ si, si)
+    variance, axes = np.linalg.eigh(transverse.T @ transverse / len(section))
+    # 横截面要有二维物理厚度、可分辨的宽轴，且候选后向的患者坐标符号要可靠。
+    ratio = float(variance[-1] / variance[-2]) if variance[-2] > 1e-6 else None
+    diagnostics["condylar_transverse_variance_ratio"] = ratio
+    posterior = np.cross(si, axes[:, -1])
+    if len(section) >= 8 and ratio is not None and ratio >= 1.5 and abs(posterior[1]) >= 0.25:
+        posterior *= np.sign(posterior[1])
+        return posterior / np.linalg.norm(posterior), center, "knee_femorotibial_condylar", 0.8
+    # SI 已通过向头分量门槛，LPS 后向不会与之平行。只能近似前后方向时显式标记。
+    diagnostics["fallback_reason"] += "；股骨远端宽轴或其后向符号不明确，采用患者后向投影"
+    posterior = np.array([0.0, 1.0, 0.0]) - si[1] * si
+    return posterior / np.linalg.norm(posterior), center, "knee_femorotibial_patient_posterior", 0.5
+
+
 def estimate_knee_frame(target_mask, image, label_indices_zyx):
-    """在患者物理空间以股胫两端定头向、髌骨与同高股骨截面定前向，无重采样。"""
+    """在患者物理空间用同侧股胫骨定头向；依次用髌股、股骨远端宽轴和患者参考定后向。"""
     if tuple(target_mask.shape[::-1]) != image.GetSize():
         raise ValueError("膝关节掩膜与原图尺寸不一致")
     matrix = np.asarray(image.GetDirection()).reshape(3, 3) @ np.diag(image.GetSpacing())
     origin = np.asarray(image.GetOrigin())
     indices = label_indices_zyx or {}
 
-    def points(name):
+    def points(name, *, optional=False):
         values = np.asarray(indices.get(name, []))
         if values.ndim != 2 or values.shape[1] != 3 or len(values) < 8:
+            if optional:
+                return None
             raise ValueError(f"膝关节回正缺少可靠的 {name} 骨标志")
         return values[:, ::-1] @ matrix.T + origin
 
     sides = [name for name in ('femur_left', 'femur_right') if name in indices]
     if len(sides) != 1:
         raise ValueError("膝关节回正需要唯一同侧股骨")
-    femur, tibia, patella = points(sides[0]), points('tibia'), points('patella')
+    femur, tibia = points(sides[0]), points('tibia')
 
-    # 分别取上股骨、下胫骨的横截面带质心。屏蔽单层噪点，不改变扫描中的屈伸。
-    def section_center(bone, percentiles):
-        if np.ptp(bone[:, 2]) < 15.0:
-            raise ValueError("膝关节股骨或胫骨头脚覆盖不足 15 mm")
-        low, high = np.percentile(bone[:, 2], percentiles)
-        return bone[(bone[:, 2] >= low) & (bone[:, 2] <= high)].mean(axis=0)
-
-    proximal = section_center(femur, (70, 90))
-    distal = section_center(tibia, (10, 30))
-    axis = proximal - distal
-    if axis[2] < 20.0 or axis[2] < 0.5 * np.linalg.norm(axis):
-        raise ValueError("膝关节纵轴的头脚投影不足")
-    si = axis / np.linalg.norm(axis)
-    patellar_center = patella.mean(axis=0)
-    # 对于粗层或斜扫输入，物理截面带宽至少容纳一个体素的轴向投影。
-    half_band = max(2.0, float(np.max(np.abs(si @ matrix))))
-    same_level = femur[np.abs((femur - patellar_center) @ si) <= half_band]
-    if len(same_level) < 8:
-        raise ValueError("髌骨同高处股骨截面不足，无法可靠估计膝关节前后轴")
-    femoral_center = same_level.mean(axis=0)
-    posterior = femoral_center - patellar_center
-    posterior -= np.dot(posterior, si) * si
-    patella_distance = float(np.linalg.norm(posterior))
-    if patella_distance < 8.0 or posterior[1] < 0.25 * patella_distance:
-        raise ValueError("髌骨前向投影不足，无法可靠估计膝关节前后轴")
-    ap = posterior / patella_distance
+    si, distal, proximal, half_band = femorotibial_axis(femur, tibia, matrix)
+    diagnostics = {
+        "patella_center_lps": None, "patella_to_femur_transverse_mm": None,
+        "long_axis_landmarks_lps": [distal.tolist(), proximal.tolist()],
+    }
+    reference = patellar_reference(points('patella', optional=True), femur, si, half_band, diagnostics)
+    if reference is not None:
+        ap, femoral_center = reference
+        method, confidence = "knee_patella_femorotibial", 1.0
+        diagnostics["origin_source"] = "femur_at_patella_level"
+    else:
+        ap, femoral_center, method, confidence = _distal_femoral_reference(femur, si, diagnostics)
+        diagnostics["origin_source"] = "distal_femur"
+    diagnostics["femur_section_center_lps"] = femoral_center.tolist()
     lr = np.cross(ap, si)
     axes = (lr, ap, si)
     physical = np.argwhere(target_mask)[:, ::-1] @ matrix.T + origin
@@ -66,15 +81,10 @@ def estimate_knee_frame(target_mask, image, label_indices_zyx):
         origin=Point3D(*femoral_center.tolist()),
         left_right_axis=Point3D(*lr.tolist()), anterior_posterior_axis=Point3D(*ap.tolist()),
         superior_inferior_axis=Point3D(*si.tolist()), bounds=AnatomicalBounds(*bounds),
-        method="knee_patella_femorotibial", confidence=1.0, applied=True,
+        method=method, confidence=confidence, applied=True,
+        warnings=[diagnostics["fallback_reason"]] if reference is None else [],
     )
-    return AnatomicalGeometryResult(global_frame=frame), {
-        "patella_to_femur_transverse_mm": patella_distance,
-        "femur_section_half_width_mm": half_band,
-        "long_axis_landmarks_lps": [distal.tolist(), proximal.tolist()],
-        "patella_center_lps": patellar_center.tolist(),
-        "femur_section_center_lps": femoral_center.tolist(),
-    }
+    return AnatomicalGeometryResult(global_frame=frame), diagnostics
 
 
 def _body_outline(components, seeds, previous):

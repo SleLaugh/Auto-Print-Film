@@ -513,7 +513,7 @@ class ReportingStage(BaseStage):
         if not math.isclose(safety if percent else max(base, safety), expected_safety):
             return False
         # 定位图仍经过解剖中心，其射线深度可超过沿轴居中后的正式视野。
-        localizer_depth = max(base, 2 * max(abs(bounds)) + 10) if percent else base
+        localizer_depth = max(base, 2 * max(abs(bounds)) + 10)
         return math.isclose(output["localizer_depth_mm"], localizer_depth)
 
     @staticmethod
@@ -543,7 +543,7 @@ class ReportingStage(BaseStage):
             return False
         if extent == 0:
             return actual == 0 and field == safety == localizer == depth == localizer_depth == base
-        if not percent and (localizer != base or depth < base):
+        if not percent and depth < base:
             return False
         expected_field = max(extent * 100 / percent if percent else base, safety)
         depth_limit = safety if percent else max(base, safety)

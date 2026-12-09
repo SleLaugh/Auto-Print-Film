@@ -81,13 +81,14 @@ def prepare_vrt_framing(image, plan):
         target, radial_reach, axial_low, axial_high, localizer_reach = measured
         safety = max(2 * radial_reach, axial_high - axial_low) + 10
         depth = 2 * radial_reach + 10
+        # 轴端定位图始终以解剖中心覆盖完整支持域，各档共用同一投影。
+        localizer_field = max(base, 2 * localizer_reach + 10)
+        localizer_depth = max(base, 2 * max(-axial_low, axial_high) + 10)
         if percent:
             field = max(safety, target * 100 / percent)
             # 极大场宽即使有限，也可能因物理坐标的双精度舍入而丢失整段射线或中心体素。
             if not np.isfinite(field) or ulp(field) > ray_sampling_step(image, base):
                 raise ValueError("FillPercent 对应的 VRT 物理视野超出可表示范围，请调整百分比")
-            localizer_field = max(base, 2 * localizer_reach + 10)
-            localizer_depth = max(base, 2 * max(-axial_low, axial_high) + 10)
         else:
             field = max(base, safety)
             depth = max(base, depth)

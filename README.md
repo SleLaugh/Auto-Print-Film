@@ -705,7 +705,7 @@ VRT 暂定 14 种渲染方式，名称、服务端选型值、请求枚举和示
 
 #### VRT 整圈取景
 
-在 VRT 项传入 `"FillPercent": 80`，表示希望可见目标的最大投影尺寸占画幅的 80%。同一组视角将可见骨段的上下中点放在画面中央，整圈使用同一倍率，每侧保留至少 5 mm。省略、null 或 0 也上下居中，默认尽量保留基础视野；正数档按实际占比调整采样间距。定位图以解剖关节为中心。报告中的 `CenterLPS` 为解剖中心，`ViewCenterLPS` 为正式图及旋转预览的画面中心。正数档可在报告的区域中对照 `FillPercent`、`ActualFillPercent`、正式视野 `FieldMM` 和定位图视野 `LocalizerFieldMM`。详见[整圈取景设计](docs/superpowers/modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md#vrt-整圈显示百分比2026-12-09)。
+在 VRT 项传入 `"FillPercent": 80`，表示希望可见目标的最大投影尺寸占画幅的 80%。同一组视角将可见骨段的上下中点放在画面中央，整圈使用同一倍率，每侧保留至少 5 mm。省略、null 或 0 也上下居中，默认尽量保留基础视野；正数档按实际占比调整采样间距。定位图以解剖关节为中心，各档共用同一视野和投射深度。见[全局定位图占比规则](docs/superpowers/modules/dicom/2026-10-08-定位图状位配置与取景隔离设计.md#与正式切片及-fillpercent-隔离)。报告中的 `CenterLPS` 为解剖中心，`ViewCenterLPS` 为正式图及旋转预览的画面中心。正数档可在报告的区域中对照 `FillPercent`、`ActualFillPercent`、正式视野 `FieldMM` 和定位图视野 `LocalizerFieldMM`。详见[整圈取景设计](docs/superpowers/modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md#vrt-整圈显示百分比2026-12-09)。
 
 **在 ITK-SNAP 中查看 VRT 切割结果**
 

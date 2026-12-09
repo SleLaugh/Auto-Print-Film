@@ -553,7 +553,7 @@ def shifted_camera(percent):
     # 倾斜旋转轴 (0,.6,.8)，目标在解剖中心正向 4 到 36 mm，画框沿轴移动 20 mm。
     return dict(positive_camera(), axis_lps=[0, 0.6, 0.8], initial_direction_lps=[1, 0, 0],
                 view_center_lps=[10, 32, 46], axial_bounds_mm=[4, 36], fill_percent=percent,
-                localizer_field_mm=52. if percent else 42., localizer_depth_mm=82. if percent else 42.)
+                localizer_field_mm=52., localizer_depth_mm=82.)
 
 
 @pytest.mark.parametrize("percent", [None, 0, 90])

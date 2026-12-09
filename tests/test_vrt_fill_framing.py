@@ -101,14 +101,17 @@ def test_outlying_bone_is_visible_at_every_angle_and_expanded_localizers_match()
     image.SetOrigin((-15, -45, -5))
     old = plan(field_mm=30.0, angles_deg=list(np.arange(0, 360, 45)))
     assert not next(vrt.render_views(image, old)).any()
-    full, half = [vrt.prepare_vrt_framing(image, {**old, "fill_percent": p}) for p in (100, 50)]
+    full = vrt.prepare_vrt_framing(image, {**old, "fill_percent": 100})
     assert full["depth_mm"] > 72
     for pixels in vrt.render_views(image, full):
         yy, xx = np.nonzero(pixels)
         assert len(xx) > 0
         assert 0 < min(yy.min(), xx.min()) and max(yy.max(), xx.max()) < len(pixels) - 1
-    assert half["localizer_field_mm"] == full["localizer_field_mm"] == 84
-    np.testing.assert_array_equal(vrt.render_localizer(image, full), vrt.render_localizer(image, half))
+    reference = vrt.render_localizer(image, full)
+    for setting in ({}, {"fill_percent": None}, {"fill_percent": 0}, {"fill_percent": 50}, {"fill_percent": 100}):
+        other = vrt.prepare_vrt_framing(image, {**old, **setting})
+        assert other["localizer_field_mm"] == 84
+        np.testing.assert_array_equal(vrt.render_localizer(image, other), reference)
 
 
 def test_axial_height_can_control_orbit_width_without_enlarging_ray_depth():
@@ -148,10 +151,8 @@ def test_shift_each_formal_view_only_along_orbit_axis(setting, entry):
         assert (rows.min() + rows.max()) / 2 == pytest.approx((len(pixels) - 1) / 2, abs=0.5)
     if not setting.get("fill_percent"):
         assert fit["field_mm"] == fit["depth_mm"] == 40
-        assert fit["localizer_field_mm"] == fit["localizer_depth_mm"] == 40
-        np.testing.assert_array_equal(vrt.render_localizer(image, raw), vrt.render_localizer(image, fit))
-    else:
-        assert fit["localizer_depth_mm"] == pytest.approx(72)
+    assert fit["localizer_field_mm"] == 40
+    assert fit["localizer_depth_mm"] == pytest.approx(72)
 
 
 def test_zero_expands_only_if_original_field_cannot_cover_structure_after_recentering():
@@ -161,5 +162,6 @@ def test_zero_expands_only_if_original_field_cannot_cover_structure_after_recent
     fit = vrt.prepare_vrt_framing(image, plan(field_mm=21, fill_percent=0))
     assert fit["field_mm"] == pytest.approx(2 * np.hypot(25, 6) + 10)
     assert fit["view_center_lps"] == pytest.approx([0, 0, 21.5])
-    assert fit["localizer_field_mm"] == fit["localizer_depth_mm"] == 21
+    assert fit["localizer_field_mm"] == 60
+    assert fit["localizer_depth_mm"] == 58
     assert next(vrt.render_views(image, fit)).shape == (32, 32)

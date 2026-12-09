@@ -1,5 +1,6 @@
 """701 标签组合必须贯通回正、体表区域、三状位规划与实际 DICOM。"""
 
+from dataclasses import replace
 import itertools
 import json
 from pathlib import Path
@@ -150,6 +151,28 @@ def test_abdomen_bounds_and_body_survive_all_three_dicom_series(tmp_path, monkey
             assert columns.max() <= ds.Columns - 0.5 + 1e-4
             assert rows.min() >= -0.5 - 1e-4
             assert rows.max() <= ds.Rows - 0.5 + 1e-4
+
+
+def test_abdomen_fill_changes_formal_spacing_and_preserves_localizer(tmp_path, monkeypatch):
+    """同一次全腹部请求的三档横状位共用相同的定位底图和定位线。"""
+    context, *_ = _fixture(tmp_path, SlicePartEnum.全腹部, 0., monkeypatch)
+    axial = next(config for config in context.request.plane_configs if config.plane is PlaneTypeEnum.横状位)
+    context.request.plane_configs = [replace(axial, fill_percent=fill) for fill in (0., 50., 100.)]
+    config = {"correction_requested": False}
+    for stage in (SpatialCorrectionStage(config), LocalizationStage(config), AnatomicalAnalysisStage(config),
+                  PlanningStage(), ReconstructionStage({"parallel": False})):
+        stage.execute(context)
+
+    outputs = context.get_result("reconstruction")["outputs"]
+    dirs = [Path(item["window_outputs"]["腹部窗"]) for item in outputs]
+    assert len(set(dirs)) == 3
+    localizers = [pydicom.dcmread(directory / "Localizer.dcm") for directory in dirs]
+    for other in localizers[1:]:
+        for key in ("Rows", "Columns", "PixelSpacing", "ImagePositionPatient", "ImageOrientationPatient"):
+            assert other[key].value == localizers[0][key].value
+        np.testing.assert_array_equal(other.pixel_array, localizers[0].pixel_array)
+    half, full = [pydicom.dcmread(directory / "1.dcm", stop_before_pixels=True) for directory in dirs[1:]]
+    assert float(half.PixelSpacing[0]) > float(full.PixelSpacing[0])
 
 
 @pytest.mark.parametrize("missing", ("kidney_left", "hip_right", "femur_left"))

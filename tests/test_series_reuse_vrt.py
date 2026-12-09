@@ -8,6 +8,7 @@ import numpy as np
 import pydicom
 import pytest
 import SimpleITK as sitk
+from PIL import Image
 
 from src.models import PlaneConfig, Request, SlicePartEnum
 from src.stages.stage_segmentation import SegmentationStage
@@ -213,7 +214,13 @@ def test_all_vrt_percentages_share_one_centered_orbit(knee_series):
     assert len(regions) == 4
     center = regions[0]["ViewCenterLPS"]
     assert not np.allclose(center, regions[0]["CenterLPS"])
+    baseline = pydicom.dcmread(regions[0]["LocalizerPath"])
     for item in regions:
+        localizer = pydicom.dcmread(item["LocalizerPath"])
+        np.testing.assert_array_equal(localizer.pixel_array, baseline.pixel_array)
+        assert localizer.SharedFunctionalGroupsSequence == baseline.SharedFunctionalGroupsSequence
+        with Image.open(item["LocalizerPreviewPath"]) as preview:
+            np.testing.assert_array_equal(np.asarray(preview), baseline.pixel_array)
         np.testing.assert_allclose(item["ViewCenterLPS"], center)
         frames = pydicom.dcmread(item["PreviewPath"]).pixel_array
         for frame in frames:

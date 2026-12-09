@@ -41,7 +41,10 @@ from src.reconstruction.hu_cache import (
     initialize_hu_cache,
     iter_cached_plans,
 )
-from src.reconstruction.vertical_support import crop_vertical_padding
+from src.reconstruction.vertical_support import (
+    crop_vertical_padding,
+    prepare_shared_vertical_crop,
+)
 from src.reconstruction.framing_context import FramingContext, load_framing_context
 from src.reconstruction.symmetry_framing import resolve_symmetry_framing_plane
 from src.reconstruction.source_framing import BodyImageSupport
@@ -354,6 +357,17 @@ class ReconstructionStage(BaseStage):
         
         return context
 
+    @staticmethod
+    def _sampling_plane(plan: dict, item: dict, target_framer: TargetFramer | None) -> tuple[dict, dict]:
+        """返回当前层的实际取景参数，曲面保留原计划。"""
+        if target_framer is None or plan.get("geometry_type") == "curved_stack":
+            return plan, item
+        with resource_operation(
+            "reconstruction", "frame_plane_slice", plan_id=plan["plan_id"],
+            slice_index=item.get("index"),
+        ):
+            return target_framer.plane_geometry(plan, item)
+
     def _execute_plan(
         self,
         image: sitk.Image,
@@ -415,34 +429,41 @@ class ReconstructionStage(BaseStage):
         resampler = self._resampler_for_plan(plan)
 
         # 第一步：按计划完成 HU 厚层采样。肺/髋部位画框和完整源保护画布
-        # 保留共同矩阵与既定中心；其余计划沿用原有上下裁空。
+        # 保留共同矩阵与既定中心；共框普通 MPR 先确定共同边界，每张原网格 HU 采样后立即裁边。
         # 所有采样完成之前不会开始任何窗宽窗位映射。
         DebugLog(f"    [1] MPR采样: 共 {len(plan['slices'])} 张")
         sampling_start = time.perf_counter()
         sampled_slices = []
+        shared_crop_candidate = (
+            plan.get("slice_type") == "MPR" and plan.get("geometry_type") == "plane_stack"
+            and not plan.get("fill_percent")
+        )
+        prepared_planes = None
+        shared_crop = None
+        if shared_crop_candidate and isinstance(image, sitk.Image) and not uses_target_centered_canvas(plan):
+            with resource_operation(
+                "reconstruction", "prepare_shared_vertical_crop", plan_id=plan["plan_id"],
+            ):
+                prepared_planes = [self._sampling_plane(plan, item, target_framer) for item in plan["slices"]]
+                shared_crop = prepare_shared_vertical_crop(image, prepared_planes)
         curved_masks = []
         slowest_slice_index = None
         slowest_slice_elapsed = 0.0
-        for planned_slice in plan["slices"]:
+        # 单张计时覆盖本轮处理；共框预计算只计入采样总耗时及其独立 profiler 记录。
+        for index, planned_slice in enumerate(plan["slices"]):
             single_start = time.perf_counter()
-            sampling_plan = plan
-            if target_framer is not None:
-                if plan.get("geometry_type") == "curved_stack":
-                    with resource_operation(
-                        "reconstruction", "sample_cpr_mask", plan_id=plan["plan_id"],
-                        slice_index=planned_slice.get("index"),
-                    ):
-                        curved_masks.append(resampler.sample_slice(
-                            target_framer.mask, plan, planned_slice, is_mask=True,
-                        ))
-                else:
-                    with resource_operation(
-                        "reconstruction", "frame_plane_slice", plan_id=plan["plan_id"],
-                        slice_index=planned_slice.get("index"),
-                    ):
-                        sampling_plan, planned_slice = target_framer.plane_geometry(
-                            plan, planned_slice,
-                        )
+            if prepared_planes is None:
+                sampling_plan, planned_slice = self._sampling_plane(plan, planned_slice, target_framer)
+            else:
+                sampling_plan, planned_slice = prepared_planes[index]
+            if target_framer is not None and plan.get("geometry_type") == "curved_stack":
+                with resource_operation(
+                    "reconstruction", "sample_cpr_mask", plan_id=plan["plan_id"],
+                    slice_index=planned_slice.get("index"),
+                ):
+                    curved_masks.append(resampler.sample_slice(
+                        target_framer.mask, plan, planned_slice, is_mask=True,
+                    ))
             with resource_operation(
                 "reconstruction", "sample_hu_slice", plan_id=plan["plan_id"],
                 slice_index=planned_slice.get("index"),
@@ -465,9 +486,12 @@ class ReconstructionStage(BaseStage):
                     "reconstruction", "crop_vertical_padding", plan_id=plan["plan_id"],
                     slice_index=planned_slice.get("index"),
                 ):
-                    sampled_image, planned_slice = crop_vertical_padding(
-                        image, sampling_plan, planned_slice, sampled_image,
-                    )
+                    if shared_crop is not None:
+                        sampled_image, planned_slice = shared_crop.apply(index, sampled_image, planned_slice)
+                    else:
+                        sampled_image, planned_slice = crop_vertical_padding(
+                            image, sampling_plan, planned_slice, sampled_image,
+                        )
             single_elapsed = time.perf_counter() - single_start
             if single_elapsed > slowest_slice_elapsed:
                 slowest_slice_elapsed = single_elapsed

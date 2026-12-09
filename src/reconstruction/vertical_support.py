@@ -1,9 +1,11 @@
 """按源 CT 的真实采样支持收紧上下画布，保留左右取景余量。"""
 
+from dataclasses import dataclass
+
 import numpy as np
 import SimpleITK as sitk
 
-from src.reconstruction.plane_stack import PlaneStackResampler
+from src.reconstruction.plane_stack import PlaneGrid, PlaneStackResampler
 
 
 def _vector(value: dict) -> np.ndarray:
@@ -55,17 +57,11 @@ def _verify_boundary_rows(image: sitk.Image, plan: dict, item: dict, indices) ->
     """
 
     sampler = PlaneStackResampler
-    columns, rows = _matrix(plan)
-    center = sampler._point(item["center"])
-    row, col, normal = (
-        sampler._normalize(sampler._point(item[key]))
-        for key in ("row_dir", "col_dir", "normal")
-    )
-    spacing_x, spacing_y = (float(plan["output_spacing_mm"][axis]) for axis in "xy")
-    first = sampler._sub(
-        sampler._sub(center, sampler._scale(row, (columns - 1) * spacing_x / 2)),
-        sampler._scale(col, (rows - 1) * spacing_y / 2),
-    )
+    grid = sampler.sampling_grid(plan, item)
+    columns, rows = grid.columns, grid.rows
+    center, normal, first = grid.center, grid.normal, grid.first_pixel
+    row, col = grid.row_dir, grid.col_dir
+    spacing_x, spacing_y = grid.spacing_x, grid.spacing_y
     resampler = sitk.ResampleImageFilter()
     resampler.SetSize([columns, rows, 1])
     resampler.SetOutputSpacing((spacing_x, spacing_y, 1.0))
@@ -164,19 +160,83 @@ def crop_vertical_padding(
     显示中心，原切面、法向位置、厚层定义和定位图均不受影响。
     """
 
+    bounds = supported_row_bounds(source, plan, item)
+    return _crop_rows(sampled, item, bounds, "source_support_crop", empty=bounds is None)
+
+
+def supported_row_bounds(
+    source: sitk.Image, plan: dict, item: dict,
+) -> tuple[int, int] | None:
+    """在当前层的原采样网格上返回含端点的有效行范围；空层返回 None。"""
     occupied = np.flatnonzero(supported_rows(source, plan, item))
+    return (int(occupied[0]), int(occupied[-1])) if occupied.size else None
+
+
+def _same_in_plane_grid(reference: PlaneGrid, grid: PlaneGrid) -> bool:
+    """首像素可以沿法向推进，面内轴的投影则必须相同（允许浮点舍入）。"""
+    if (reference.columns, reference.rows) != (grid.columns, grid.rows):
+        return False
+    spacing = np.asarray((reference.spacing_x, reference.spacing_y))
+    if not np.allclose(spacing, (grid.spacing_x, grid.spacing_y), rtol=0, atol=1e-9):
+        return False
+    axes = np.asarray((reference.row_dir, reference.col_dir, reference.normal))
+    if not np.allclose(axes, (grid.row_dir, grid.col_dir, grid.normal), rtol=0, atol=1e-9):
+        return False
+    delta = np.asarray(grid.first_pixel) - reference.first_pixel
+    return bool(np.all(np.abs(axes[:2] @ delta) < 1e-6 * spacing))
+
+
+@dataclass(frozen=True)
+class SharedVerticalCrop:
+    bounds: tuple[int, int] | None
+    empty_indices: frozenset[int]
+
+    def apply(self, index: int, sampled: sitk.Image, item: dict) -> tuple[sitk.Image, dict]:
+        return _crop_rows(
+            sampled, item, self.bounds, "group_source_support_crop", empty=index in self.empty_indices,
+        )
+
+
+def prepare_shared_vertical_crop(
+    source: sitk.Image, planes: list[tuple[dict, dict]],
+) -> SharedVerticalCrop | None:
+    """根据最终取景预判全组边界。异网格或混合保护画布交回既有逐张处理。"""
+    if not planes or any("source_preservation" in item.get("framing", {}) for _, item in planes):
+        return None
+    grids = (PlaneStackResampler.sampling_grid(plan, item) for plan, item in planes)
+    reference = next(grids)
+    if not all(_same_in_plane_grid(reference, grid) for grid in grids):
+        return None
+    bounds = [supported_row_bounds(source, plan, item) for plan, item in planes]
+    occupied = [interval for interval in bounds if interval is not None]
+    union = None
+    if occupied:
+        union = min(first for first, _ in occupied), max(last for _, last in occupied)
+    return SharedVerticalCrop(union, frozenset(i for i, interval in enumerate(bounds) if interval is None))
+
+
+def _crop_rows(
+    sampled: sitk.Image, item: dict, bounds: tuple[int, int] | None, mode: str, empty: bool,
+) -> tuple[sitk.Image, dict]:
+    """仅做整数行 ROI，原点及取景信息跟随 ROI；空层继续记录无源状态。"""
     columns, rows, _ = sampled.GetSize()
-    if not len(occupied):
-        # 扩展范围内的整张空层没有可恢复内容，不能伪造一张有效图像。
-        details = {"mode": "source_support_crop", "status": "no_source_support"}
+    details = {"mode": mode}
+    if empty:
+        details["status"] = "no_source_support"
+    if bounds is None:
         return sampled, {
-            **item,
-            "framing": {**item.get("framing", {}), "vertical_source_support": details},
+            **item, "framing": {**item.get("framing", {}), "vertical_source_support": details},
         }
-    first, last = int(occupied[0]), int(occupied[-1])
+    first, last = bounds
     bottom = rows - 1 - last
     if first == 0 and bottom == 0:
-        return sampled, item
+        if mode == "source_support_crop" and not empty:
+            return sampled, item
+        return sampled, {
+            **item, "framing": {**item.get("framing", {}), "vertical_source_support": {
+                **details, "crop_top_rows": 0, "crop_bottom_rows": 0, "original_rows": rows,
+            }},
+        }
     height = last - first + 1
     result = sitk.RegionOfInterest(sampled, [columns, height, 1], [0, first, 0])
     center = dict(zip("xyz", map(float, result.TransformContinuousIndexToPhysicalPoint(
@@ -191,7 +251,7 @@ def crop_vertical_padding(
         "output_size_xy": [columns, height],
         "output_spacing_mm": {"x": spacing_x, "y": spacing_y, "z": 0.0},
         "vertical_source_support": {
-            "mode": "source_support_crop",
+            **details,
             "crop_top_rows": first,
             "crop_bottom_rows": bottom,
             "original_rows": rows,

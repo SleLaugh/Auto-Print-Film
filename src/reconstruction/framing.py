@@ -676,7 +676,7 @@ class TargetFramer:
         肺部没有实际参考层时、其余计划当前层没有目标时回退整组中心；
         FillPercent 未设置/为零时保留原有整组目标中心和间距，完整源保护
         只扩画布。肺/髋两种保护画布均不再单侧裁空；其余平面 HU 采样后的
-        上下无源支持行裁剪仍可改变最终 Rows 和图像垂直中心。
+        上下裁边按实际网格选择整组并集或逐张 ROI，详见 vertical_support。
         """
 
         lower, upper = self.plane_target_bounds(planned_slice)

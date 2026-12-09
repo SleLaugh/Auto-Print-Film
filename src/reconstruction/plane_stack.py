@@ -1,23 +1,34 @@
 """普通平面堆叠（plane_stack）重采样。"""
 
 import math
+from dataclasses import dataclass
 from typing import Any, Dict, Tuple
 
 import numpy as np
 import SimpleITK as sitk
 
 
+@dataclass(frozen=True)
+class PlaneGrid:
+    """厚层采样使用的原始二维格点及其患者空间坐标。"""
+
+    columns: int
+    rows: int
+    spacing_x: float
+    spacing_y: float
+    center: tuple[float, float, float]
+    normal: tuple[float, float, float]
+    row_dir: tuple[float, float, float]
+    col_dir: tuple[float, float, float]
+    first_pixel: tuple[float, float, float]
+
+
 class PlaneStackResampler:
     """按照第六阶段给出的平面中心和方向采样 2D MPR 图像。"""
 
-    def sample_slice(
-        self,
-        image: sitk.Image,
-        plan: Dict[str, Any],
-        planned_slice: Dict[str, Any],
-    ) -> sitk.Image:
-        """采样一张带层厚的 HU 平面，返回 size=(cols, rows, 1) 的图像。"""
-
+    @classmethod
+    def sampling_grid(cls, plan: dict, planned_slice: dict) -> PlaneGrid:
+        """共框判定与 HU 插值共用同一套矩阵取整、方向归一及首像素计算。"""
         extent = plan["extent_mm"]
         output_spacing = plan["output_spacing_mm"]
         spacing_x = float(output_spacing["x"])
@@ -28,18 +39,35 @@ class PlaneStackResampler:
         columns = max(1, int(round(float(extent["width"]) / spacing_x)) + 1)
         rows = max(1, int(round(float(extent["height"]) / spacing_y)) + 1)
 
-        center = self._point(planned_slice["center"])
-        normal = self._normalize(self._point(planned_slice["normal"]))
-        row_dir = self._normalize(self._point(planned_slice["row_dir"]))
-        col_dir = self._normalize(self._point(planned_slice["col_dir"]))
-        first_pixel = self._sub(
-            self._sub(
+        center = cls._point(planned_slice["center"])
+        normal = cls._normalize(cls._point(planned_slice["normal"]))
+        row_dir = cls._normalize(cls._point(planned_slice["row_dir"]))
+        col_dir = cls._normalize(cls._point(planned_slice["col_dir"]))
+        first_pixel = cls._sub(
+            cls._sub(
                 center,
-                self._scale(row_dir, (columns - 1) * spacing_x / 2.0),
+                cls._scale(row_dir, (columns - 1) * spacing_x / 2.0),
             ),
-            self._scale(col_dir, (rows - 1) * spacing_y / 2.0),
+            cls._scale(col_dir, (rows - 1) * spacing_y / 2.0),
         )
 
+        return PlaneGrid(
+            columns, rows, spacing_x, spacing_y, center, normal, row_dir, col_dir, first_pixel,
+        )
+
+    def sample_slice(
+        self,
+        image: sitk.Image,
+        plan: Dict[str, Any],
+        planned_slice: Dict[str, Any],
+    ) -> sitk.Image:
+        """采样一张带层厚的 HU 平面，返回 size=(cols, rows, 1) 的图像。"""
+
+        grid = self.sampling_grid(plan, planned_slice)
+        center, normal, first_pixel = grid.center, grid.normal, grid.first_pixel
+        row_dir, col_dir = grid.row_dir, grid.col_dir
+        columns, rows = grid.columns, grid.rows
+        spacing_x, spacing_y = grid.spacing_x, grid.spacing_y
         thickness = float(plan.get("slice_thickness", 1.0))
         if thickness <= 0:
             raise ValueError("slice_thickness 必须大于 0")

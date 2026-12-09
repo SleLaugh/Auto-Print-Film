@@ -1,6 +1,7 @@
 """去除上下源图外填充后，真实第七阶段成片和定位图仍保持物理几何。"""
 
 import copy
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ from src.models import PlaneConfig, Request
 from src.models.enums import PlaneTypeEnum, SlicePartEnum, SliceType
 from src.reconstruction.framing import TargetFramer, prepare_interspace_framing
 from src.reconstruction.plane_stack import PlaneStackResampler
+from src.reconstruction.vertical_support import prepare_shared_vertical_crop
 from src.reconstruction.windowing import apply_window_to_image
 from src.stages.stage_reconstruction import ReconstructionStage
 
@@ -94,7 +96,7 @@ def _series_directory(root, plan, window):
     return path if plan["slice_type"] == "MPR" else path / plan["group_name"]
 
 
-@pytest.mark.parametrize("fill_percent", (0, 80))
+@pytest.mark.parametrize("fill_percent", (None, 0, 80))
 @pytest.mark.parametrize("slice_type", ("MPR", "椎间隙"))
 def test_stage7_crops_only_unsupported_rows_and_preserves_dicom_geometry(
     tmp_path, fill_percent, slice_type,
@@ -134,6 +136,10 @@ def test_stage7_crops_only_unsupported_rows_and_preserves_dicom_geometry(
     plane_locations = []
     for index, (original, framed, first, last) in enumerate(originals, start=1):
         columns = original.GetSize()[0]
+        group_crop = slice_type == "MPR" and not fill_percent
+        if group_crop:
+            first = min(sample[2] for sample in originals)
+            last = max(sample[3] for sample in originals)
         height = last - first + 1
         expected_origin = original.TransformIndexToPhysicalPoint((0, first, 0))
         axes = np.array(original.GetDirection()).reshape(3, 3)
@@ -161,8 +167,9 @@ def test_stage7_crops_only_unsupported_rows_and_preserves_dicom_geometry(
             assert int(dataset.InstanceNumber) == index
             windowed = sitk.GetArrayFromImage(apply_window_to_image(original, window))[0]
             np.testing.assert_array_equal(dataset.pixel_array, windowed[first:last + 1])
-            assert np.any(dataset.pixel_array[0] > 0)
-            assert np.any(dataset.pixel_array[-1] > 0)
+            if not group_crop:
+                assert np.any(dataset.pixel_array[0] > 0)
+                assert np.any(dataset.pixel_array[-1] > 0)
         for field in (
             "ImagePositionPatient", "ImageOrientationPatient", "PixelSpacing",
             "Rows", "Columns", "SliceLocation",
@@ -196,3 +203,74 @@ def test_stage7_crops_only_unsupported_rows_and_preserves_dicom_geometry(
             assert getattr(actual, field) == getattr(baseline, field)
         np.testing.assert_array_equal(actual.pixel_array, baseline.pixel_array)
     assert plan == original_plan
+
+
+@pytest.mark.parametrize("all_empty", [False, True])
+def test_shared_crop_keeps_empty_slices_on_the_same_grid(all_empty, monkeypatch):
+    raw, _, plan, _ = _fixture(0, "MPR")
+    planes = [(plan, item) for item in plan["slices"]]
+    bounds = [None, None if all_empty else (2, 7), None]
+    monkeypatch.setattr(
+        "src.reconstruction.vertical_support.supported_row_bounds",
+        lambda source, plan, item: bounds[item["index"] - 1],
+    )
+    shared = prepare_shared_vertical_crop(raw, planes)
+    originals = [(item, PlaneStackResampler().sample_slice(raw, plan, item)) for _, item in planes]
+    for index, (item, original) in enumerate(originals):
+        image, item = shared.apply(index, original, item)
+        first = 0 if all_empty else 2
+        height = original.GetHeight() if all_empty else 6
+        assert image.GetHeight() == height
+        np.testing.assert_allclose(image.GetOrigin(), original.TransformIndexToPhysicalPoint((0, first, 0)))
+        details = item["framing"]["vertical_source_support"]
+        assert details["mode"] == "group_source_support_crop"
+        assert (details.get("status") == "no_source_support") == (bounds[index] is None)
+
+
+@pytest.mark.parametrize("mismatch", ["origin", "direction", "spacing", "size", "protected_slice"])
+def test_shared_crop_falls_back_if_any_slice_has_a_different_grid(mismatch):
+    raw, _, plan, _ = _fixture(0, "MPR")
+    planes = [(copy.deepcopy(plan), copy.deepcopy(item)) for item in plan["slices"]]
+    middle_plan, item = planes[1]
+    if mismatch == "origin":
+        item["center"]["x"] += 0.25
+    elif mismatch == "direction":
+        item["row_dir"], item["col_dir"] = item["col_dir"], item["row_dir"]
+    elif mismatch == "spacing":
+        middle_plan["output_spacing_mm"]["x"] *= 2
+        middle_plan["extent_mm"]["width"] *= 2
+    elif mismatch == "size":
+        middle_plan["extent_mm"]["width"] += 1
+    else:
+        item["framing"] = {"source_preservation": {}}
+    assert prepare_shared_vertical_crop(raw, planes) is None
+
+
+def test_mixed_grid_stage_uses_per_slice_bounds(tmp_path):
+    raw, _, plan, _ = _fixture(0, "MPR")
+    plan["slices"][1]["center"]["x"] += 0.25
+    ReconstructionStage()._execute_plan(raw, plan, tmp_path, "1.2.3", {})
+    for item in plan["slices"]:
+        original = PlaneStackResampler().sample_slice(raw, plan, item)
+        occupied = np.flatnonzero(np.any(sitk.GetArrayFromImage(original)[0] > -1024, axis=1))
+        actual = pydicom.dcmread(tmp_path / plan["plane"] / "骨窗" / f"{item['index']}.dcm")
+        expected = sitk.GetArrayFromImage(apply_window_to_image(original, "骨窗"))[0]
+        np.testing.assert_array_equal(actual.pixel_array, expected[occupied[0]:occupied[-1] + 1])
+
+
+def test_releases_uncropped_hu_before_sampling_next_group_slice(tmp_path, monkeypatch):
+    raw, _, plan, _ = _fixture(0, "MPR")
+    sample_slice = PlaneStackResampler.sample_slice
+    originals = []
+
+    def track_sample(sampler, source, sampling_plan, item):
+        if sampling_plan.get("plan_id") != plan["plan_id"]:
+            return sample_slice(sampler, source, sampling_plan, item)
+        assert all(ref() is None for ref in originals)
+        sampled = sample_slice(sampler, source, sampling_plan, item)
+        originals.append(weakref.ref(sampled))
+        return sampled
+
+    monkeypatch.setattr(PlaneStackResampler, "sample_slice", track_sample)
+    ReconstructionStage()._execute_plan(raw, plan, tmp_path, "1.2.3", {})
+    assert len(originals) == len(plan["slices"])

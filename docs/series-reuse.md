@@ -25,7 +25,7 @@ Python 调用时显式传入的 `pipeline.series_reuse_enabled` 优先于环境�
 ```
 
 `--series_cache_parent` 是兼容写法。现有 `--cache_dir` 继续指向本序列自己的 `cache` 目录。
-[C# Worker](../服务端/Apps/ElincloudAISliceServer.AISliceDicomService/AISliceDicomWorker.cs) 启动切片程序时，从 `<检查>/<序列>/cache` 推导检查母目录并传入此参数。Python 负责校验影像和缓存。
+C# Worker 启动切片程序时，从 `<检查>/<序列>/cache` 推导检查母目录并传入此参数。Python 负责校验影像和缓存。
 请求字典使用 `series_cache_parent`，同时接受兼容字段 `SeriesCacheParent`：
 
 ```json
@@ -145,4 +145,4 @@ A 再切 P1 时仍可从 B 的 P1 版本读取。A 或 B 的输出目录重建�
 如需恢复原逻辑，将 `series_reuse_enabled` 设为 `false`，无需删除已有缓存。
 源码更新后需要按原发布流程重新构建和部署程序；修改源码不会自动替换已发布的可执行文件。
 服务端调用代码与 Python 程序需配套更新：旧可执行文件不认识新增参数，先部署支持该参数的
-Python 程序，再更新服务端调用。仓库的 `服务端/` 包含 Worker 源码与项目文件。调度回归独立编译实际启动方法，整套服务的构建和部署另见[发布部署手册](production.md)。
+Python 程序，再更新服务端调用。Worker 源码由服务端项目维护，构建和部署见[发布部署手册](production.md)。

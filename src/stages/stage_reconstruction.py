@@ -27,7 +27,8 @@ from src.core.resources import resource_operation
 from src.models import ReconstructionStageResult, WindowPreset
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
-from src.reconstruction.vrt import prepare_vrt_framing, render_views, render_localizer
+from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
+from src.reconstruction.vrt_gpu import render_formal_views
 from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
 from src.reconstruction.anatomical_localizer import sample_anatomical_localizer
 from src.reconstruction.localizer_grid import refined_display_grid
@@ -292,7 +293,8 @@ class ReconstructionStage(BaseStage):
                     plan = prepare_vrt_framing(image, plan)
                     plan_results.append(write_vrt_series(
                         plan, output_root, vrt_metadata, study_uid,
-                        render_views(image, plan), render_localizer(image, plan),
+                        render_formal_views(image, plan, image_path, self.config.get("nnUNet_python"), output_root),
+                        render_localizer(image, plan),
                     ))
                     continue
                 with resource_operation(

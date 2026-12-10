@@ -429,3 +429,36 @@ def test_bilateral_localizer_uses_anatomical_letters_across_scan_obliquity(plane
         assert "label frame=anatomical" in _description(plan, None)
         if plane == "横状位" and entry == "from_positive_axis":
             assert "edges(top,right,bottom,left)=A,R,P,L" in _description(plan, None)
+
+
+def test_part_resolution_reaches_all_vrt_plans():
+    from src.config import load_slice_part_config, slice_rules_for, validate_slice_part_config
+    from src.planning.vrt import build_vrt_plan, validate_vrt_plan
+
+    settings = load_slice_part_config()
+    part = "右膝关节"
+    settings["slice_parts"][part]["vrt_resolution"] = 1024
+    validate_slice_part_config(settings)
+    rules = slice_rules_for(settings, part)
+    for plane, types in rules.items():
+        rule = types["VRT"]
+        plan = build_vrt_plan(part, config(Plane=plane), region(), rule).to_dict()
+        assert plan["vrt_resolution"] == 1024
+        validate_vrt_plan(plan)
+        assert "vrt_resolution" not in types.get("MPR", {})
+    for invalid in (None, True, "512", 512.5, 31, 1025):
+        settings["slice_parts"][part]["vrt_resolution"] = invalid
+        with pytest.raises(ValueError, match="vrt_resolution"):
+            validate_slice_part_config(settings)
+        with pytest.raises(ValueError, match="vrt_resolution"):
+            validate_vrt_plan(dict(plan, vrt_resolution=invalid))
+
+
+def test_fixed_resolution_preview_must_fit_native_dicom_pixel_data():
+    from src.planning.vrt import build_vrt_plan
+
+    rule = {"vrt_resolution": 1024}
+    with pytest.raises(ValueError, match="多帧预览"):
+        build_vrt_plan("右膝关节", config(SliceImageCount=4096), region(), rule)
+    plan = build_vrt_plan("右膝关节", config(SliceImageCount=4095), region(), rule)
+    assert len(plan.angles_deg) == 4095

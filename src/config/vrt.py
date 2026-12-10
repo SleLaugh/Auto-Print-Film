@@ -9,6 +9,15 @@ VIEW_SIDES = {
 DEFAULT_LOCALIZER_ENTRY = "from_positive_axis"
 
 
+def validate_vrt_resolution(value, frame_count=1):
+    """显式边长按整像素配置，限制单帧采样内存与多帧预览体量。"""
+    if type(value) is not int or not 32 <= value <= 1024:
+        raise ValueError("vrt_resolution 必须是 32～1024 的整数像素")
+    # 未压缩 8 位多帧 Pixel Data 的显式长度最大为 0xFFFFFFFE，含末尾偶数字节补齐。
+    if value * value * frame_count > 0xFFFFFFFE:
+        raise ValueError("VRT 多帧预览像素超过 DICOM 长度上限，请减小 vrt_resolution 或视角数量")
+
+
 def localizer_ray_sign(settings):
     """返回沿正式旋转轴的射线符号；从正侧观察时，射线指向负侧。"""
     entry = settings.get("localizer_entry", DEFAULT_LOCALIZER_ENTRY)

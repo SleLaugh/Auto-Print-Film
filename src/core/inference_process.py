@@ -202,7 +202,8 @@ def _cleanup_windows_process_tree(process: subprocess.Popen) -> bool:
     return False
 
 
-def _cleanup(process: subprocess.Popen) -> bool:
+def stop_process_tree(process: subprocess.Popen) -> bool:
+    """有界终止任务自己的进程树。POSIX 调用方须在启动时创建独立会话。"""
     if _PLATFORM == "nt":
         return _cleanup_windows_process_tree(process)
     return _cleanup_process_group(process)
@@ -284,7 +285,7 @@ def run_inference_process(
             # Also stop descendants after a successful main-process exit. They
             # may still own the GPU, log descriptors or an inherited cache lock.
             cleanup_succeeded = (
-                _cleanup(process) if _PLATFORM == "posix" or reason is not None else False
+                stop_process_tree(process) if _PLATFORM == "posix" or reason is not None else False
             )
             _record_timing(timings, "process_group_cleanup", wait_finished)
             cleanup_performed = True
@@ -308,7 +309,7 @@ def run_inference_process(
     except BaseException as error:
         if process is not None and not cleanup_performed:
             cleanup_started = _timing_clock()
-            cleanup_succeeded = _cleanup(process)
+            cleanup_succeeded = stop_process_tree(process)
             _record_timing(timings, "process_group_cleanup", cleanup_started)
             _record_timing(timings, "process_monitor_total", process_started)
             if not cleanup_succeeded:

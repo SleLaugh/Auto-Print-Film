@@ -234,9 +234,12 @@ class VolumeRenderPlan:
     anatomical_axes_lps: list[list[float]] | None = None
     fill_percent: float | None = None
     """正数由第七阶段按工作 CT 的完整旋转范围计算实际视野。"""
+    vrt_resolution: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if self.vrt_resolution is None:
+            del data["vrt_resolution"]
         if not self.fill_percent:
             del data["fill_percent"]
         return data

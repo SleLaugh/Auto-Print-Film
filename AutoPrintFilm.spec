@@ -12,7 +12,7 @@ a = Analysis(
         for name in (
             "nnunet_export.py", "nnunet_gpu_export.py", "nnunet_gpu_resampling.py",
             "nnunet_s6_adapter.py", "nnunet_s6_input.py", "nnunet_s6_preprocess.py",
-            "nnunet_s6_merge.py",
+            "nnunet_s6_merge.py", "vrt_gpu_worker.py", "vrt_bone.cu",
         )
     ],
     hiddenimports=[],

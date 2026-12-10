@@ -616,3 +616,8 @@ def test_gate_checks_axial_span_and_safety_against_independent_depth(tmp_path, c
     out, _, _ = make_output(tmp_path, camera=dict(shifted_camera(90), **change))
     result = ReportingStage._validate_reconstruction({"outputs": [out]})
     assert not result["valid"]
+
+
+def test_formal_frames_must_match_configured_resolution(tmp_path):
+    with pytest.raises(ValueError, match="vrt_resolution"):
+        make_output(tmp_path, camera={"vrt_resolution": 512})

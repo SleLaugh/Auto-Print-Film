@@ -294,6 +294,12 @@ export CUDA_PATH=/usr/local/cuda-12.8
 CuPy 不打入主应用 Python，`dev build` 不负责安装它。没有修改已安装 nnUNet 的文件、
 `plans.json` 或模型权重；应用运行时通过自己的适配层选择处理函数。
 
+**骨骼灰度 VRT 的 GPU 环境**
+
+第七阶段使用 `nnUNet_python` 指向的外部解释器读取工作 CT，在可用的 NVIDIA GPU 上生成整组旋转图。该环境需要 SimpleITK、NumPy、匹配 CUDA 的 CuPy 和可加载的 NVRTC，支持通过 `GPU_INPUT_CUPY_PATH` 提供 CuPy。便携包在 `_internal/nnunet_adapter/` 内附带 `vrt_gpu_worker.py` 与 `vrt_bone.cu`。服务端继续选择「骨骼灰度」。成功日志列出实际显卡、张数和矩阵。第七阶段遇到 GPU 执行失败时记录原因并在 CPU 上重新渲染整组；定位图仍在 CPU 生成，多帧预览取自正式片。分割的 `acceleration_scheme` 和模型设备映射独立生效。
+
+VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。若连续 60 秒没有新增完整视角且进程仍在运行，日志会给出已完成帧数和计划总数。程序终止本组 GPU 进程树，按原计划从第一帧用 CPU 渲染，然后继续处理后续出片。GPU 初始化及末帧完成后的退出等待也受此保护。
+
 <a id="scheme6-validation"></a>
 
 **方案 6 的验证范围与输出差异**

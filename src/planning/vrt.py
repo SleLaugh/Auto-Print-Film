@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from src.config.vrt import camera_settings, localizer_ray_sign
+from src.config.vrt import camera_settings, localizer_ray_sign, validate_vrt_resolution
 from src.models import AnatomicalFrame, VRTRenderMode
 from src.models.reconstruction import VolumeRenderPlan, uniform_vrt_angles
 from src.models.request import parse_fill_percent
@@ -33,7 +33,8 @@ def build_vrt_plan(slice_part, config, region, rule=None):
     widths = bounds[:, 1] - bounds[:, 0]
     if np.any(widths <= 0):
         raise ValueError("VRT 目标缺少有效的三维范围")
-    orbit_axis, (ray_axis, observer_sign), rotation_sign, entry = camera_settings(config.plane.value, rule or {})
+    rule = rule or {}
+    orbit_axis, (ray_axis, observer_sign), rotation_sign, entry = camera_settings(config.plane.value, rule)
     center_projection = bounds.mean(axis=1)
     if region.get("vrt_center", "region_midpoint") == "frame_origin":
         center = np.array([frame.origin.x, frame.origin.y, frame.origin.z])
@@ -49,6 +50,8 @@ def build_vrt_plan(slice_part, config, region, rule=None):
     count = config.slice_image_count
     if type(count) is not int or count <= 0:
         raise ValueError("VRT 需要正整数数量")
+    if "vrt_resolution" in rule:
+        validate_vrt_resolution(rule["vrt_resolution"], count)
     return VolumeRenderPlan(
         plan_id=f"{slice_part}_VRT_{config.plane.value}", config_id=config.config_id,
         slice_part=slice_part, plane=config.plane.value,
@@ -57,6 +60,7 @@ def build_vrt_plan(slice_part, config, region, rule=None):
         axis_lps=axes[orbit_axis].tolist(), initial_direction_lps=(-observer_sign * axes[ray_axis]).tolist(),
         localizer_entry=entry, anatomical_axes_lps=axes.tolist(),
         fill_percent=config.fill_percent, field_mm=float(field),
+        vrt_resolution=rule.get("vrt_resolution"),
         angles_deg=[rotation_sign * i * 360.0 / count for i in range(count)],
     )
 
@@ -74,6 +78,8 @@ def validate_vrt_plan(plan):
     angles = np.asarray(plan.get("angles_deg"), dtype=float)
     if not uniform_vrt_angles(angles):
         raise ValueError("VRT 角度必须从 0 度均匀旋转一周")
+    if "vrt_resolution" in plan:
+        validate_vrt_resolution(plan["vrt_resolution"], len(angles))
     center, axis, direction = [
         np.asarray(plan.get(key), dtype=float)
         for key in ("center_lps", "axis_lps", "initial_direction_lps")

@@ -128,7 +128,7 @@ class Pipeline:
             LocalizationStage(nnunet_config),
             AnatomicalAnalysisStage(nnunet_config),
             PlanningStage(),
-            ReconstructionStage(),
+            ReconstructionStage({"nnUNet_python": config.nnunet.python_executable}),
             ReportingStage(),
         ]
 

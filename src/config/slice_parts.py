@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Sequence, Tuple
 
 from src.runtime import config_path
-from .vrt import camera_settings
+from .vrt import camera_settings, validate_vrt_resolution
 
 
 _PLANES = {"横状位", "冠状位", "矢状位"}
@@ -94,9 +94,11 @@ def _validate_part_config(
         raise ValueError(f"切割部位配置必须是对象: {slice_part}")
     _reject_unknown_fields(
         part_config,
-        {"enabled", "model_rules", "localization", "slice_rules"},
+        {"enabled", "model_rules", "localization", "slice_rules", "vrt_resolution"},
         slice_part,
     )
+    if "vrt_resolution" in part_config:
+        validate_vrt_resolution(part_config["vrt_resolution"])
     if not isinstance(part_config.get("enabled"), bool):
         raise ValueError(f"{slice_part}.enabled 必须是布尔值")
 
@@ -616,7 +618,12 @@ def slice_rules_for(
     """返回当前切割部位的切法规则副本，供阶段结果安全传递。"""
 
     part_config = get_slice_part(config, slice_part)
-    return deepcopy(dict(part_config["slice_rules"]))
+    rules = deepcopy(dict(part_config["slice_rules"]))
+    if "vrt_resolution" in part_config:
+        for types in rules.values():
+            if "VRT" in types:
+                types["VRT"]["vrt_resolution"] = part_config["vrt_resolution"]
+    return rules
 
 
 def resolve_face_extension(rule: Mapping[str, Any]) -> Dict[str, float] | None:

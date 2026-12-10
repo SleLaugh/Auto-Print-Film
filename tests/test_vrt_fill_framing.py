@@ -165,3 +165,26 @@ def test_zero_expands_only_if_original_field_cannot_cover_structure_after_recent
     assert fit["localizer_field_mm"] == 60
     assert fit["localizer_depth_mm"] == 58
     assert next(vrt.render_views(image, fit)).shape == (32, 32)
+
+
+@pytest.mark.parametrize("fill", [0, 80])
+def test_part_resolution_controls_formal_views_only(fill):
+    image = image_with_blocks()
+    auto = vrt.prepare_vrt_framing(image, plan(fill_percent=fill))
+    fixed = vrt.prepare_vrt_framing(image, plan(fill_percent=fill, vrt_resolution=128))
+    native = next(vrt.render_views(image, auto))
+    pixels = next(vrt.render_views(image, fixed))
+    assert native.shape == (111, 111)
+    assert pixels.shape == (128, 128)
+    assert pixels.max() > 100
+    assert fixed["field_mm"] == auto["field_mm"]
+    np.testing.assert_array_equal(vrt.render_localizer(image, fixed), vrt.render_localizer(image, auto))
+
+
+def test_fixed_native_resolution_preserves_auto_pixels_at_default_fill():
+    image = image_with_blocks()
+    image.SetSpacing((1.0, 0.45, 1.0))
+    auto = vrt.prepare_vrt_framing(image, plan())
+    native = next(vrt.render_views(image, auto))
+    fixed = dict(auto, vrt_resolution=native.shape[0])
+    np.testing.assert_array_equal(next(vrt.render_views(image, fixed)), native)

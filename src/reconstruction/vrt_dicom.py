@@ -157,6 +157,9 @@ def write_vrt_series(plan, output_root, source_metadata, study_uid, views, local
             or not all(0 < s <= 65535 for s in pixels.shape)
         ):
             raise ValueError("VRT 显示图必须为有效大小的二维 uint8 灰度图")
+        resolution = plan.get("vrt_resolution")
+        if angle is not None and resolution is not None and pixels.shape != (resolution, resolution):
+            raise ValueError("VRT 正式图矩阵与部位配置的 vrt_resolution 不符")
         meta = FileMetaDataset()
         meta.TransferSyntaxUID = ExplicitVRLittleEndian
         ds = FileDataset(path, dict(template), file_meta=meta, preamble=bytes(128))

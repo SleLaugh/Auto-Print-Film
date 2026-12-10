@@ -15,12 +15,10 @@ __all__ = ["camera_axes", "prepare_vrt_framing", "render_localizer", "render_vie
 
 def _sample(image, plan, axes, center):
     # 原型的最大矩阵限制每个视角的内存，短视野保持约 1 mm 采样。
-    field = plan["field_mm"]
-    size = vrt_matrix_size(field)
-    step = field / (size - 1)
+    size, step, _, depth_step = projection_grid(image, plan, None)
     # 沿深度半步采样，减轻高密度皮质边缘随视角出现的阶梯纹。
     dimensions = np.array([size, size, 2 * size - 1])
-    spacing = np.array([step, step, step / 2])
+    spacing = np.array([step, step, depth_step])
     origin = center - axes @ ((dimensions - 1) * spacing / 2)
     grid = sitk.Resample(
         image, dimensions.tolist(), sitk.Transform(), sitk.sitkLinear,
@@ -57,15 +55,24 @@ def camera_axes(plan, angle_deg):
     return np.column_stack([np.cross(ray, up), -up, ray])
 
 
-def _render_projection(image, plan, axes, center_lps):
+def projection_grid(image, plan, resolution):
+    """返回面内边长、像素间距、射线间隔数和毫米步长，供两种后端共用。"""
+    field = plan["field_mm"]
+    if "depth_mm" not in plan:
+        size = vrt_matrix_size(field)
+        step = field / (size - 1)
+        return size, step, 2 * (size - 1), step / 2
+    size = resolution or vrt_matrix_size(plan["base_field_mm"])
+    desired_step = ray_sampling_step(image, plan["base_field_mm"])
+    intervals = max(1, int(np.ceil(plan["depth_mm"] / desired_step)))
+    return size, field / (size - 1), intervals, plan["depth_mm"] / intervals
+
+
+def _render_projection(image, plan, axes, center_lps, resolution=None):
     """从指定的相机网格沿射线合成单张骨骼灰度 VRT。"""
     center = np.asarray(center_lps)
     if "depth_mm" in plan:
-        size = vrt_matrix_size(plan["base_field_mm"])
-        step_xy = plan["field_mm"] / (size - 1)
-        desired_step = ray_sampling_step(image, plan["base_field_mm"])
-        intervals = max(1, int(np.ceil(plan["depth_mm"] / desired_step)))
-        step = plan["depth_mm"] / intervals
+        size, step_xy, intervals, step = projection_grid(image, plan, resolution)
         layers = _depth_layers(image, plan, axes, center, size, step_xy, intervals, step)
         gradient_scale = 2 * step / step_xy
     else:
@@ -93,17 +100,30 @@ def _render_projection(image, plan, axes, center_lps):
     return np.clip(np.rint(intensity), 0, 255).astype(np.uint8)
 
 
-def render_views(image, plan):
-    """依照计划的角度顺序逐张渲染正式视图。"""
-    center = plan.get("view_center_lps", plan["center_lps"])
+def formal_sampling_plan(plan):
+    """为两个后端选择相同的立方或分段采样规则，含历史默认矩阵。"""
     formal = plan
-    if (not plan.get("fill_percent") and "base_field_mm" in plan
+    resolution = plan.get("vrt_resolution")
+    if resolution == vrt_matrix_size(plan.get("base_field_mm", plan["field_mm"])):
+        # 显式指定自动边长时沿用原采样路径，尤其是默认倍率的立方网格。
+        resolution = None
+    if resolution is not None and "depth_mm" not in plan:
+        # 直接渲染未准备取景的计划时，也分段采样高分辨率图，避免分配完整立方体。
+        formal = dict(plan, depth_mm=plan["field_mm"], base_field_mm=plan["field_mm"])
+    elif (resolution is None and not plan.get("fill_percent") and "base_field_mm" in plan
             and plan["field_mm"] == plan["depth_mm"] == plan["base_field_mm"]):
         # 仅需上下平移时，默认倍率沿用原立方采样网格和着色步长。
         formal = dict(plan)
         del formal["depth_mm"]
+    return formal, resolution
+
+
+def render_views(image, plan):
+    """依照计划的角度顺序逐张在 CPU 渲染正式视图。"""
+    formal, resolution = formal_sampling_plan(plan)
+    center = plan.get("view_center_lps", plan["center_lps"])
     for angle in plan["angles_deg"]:
-        yield _render_projection(image, formal, camera_axes(plan, angle), center)
+        yield _render_projection(image, formal, camera_axes(plan, angle), center, resolution)
 
 
 def render_localizer(image, plan):

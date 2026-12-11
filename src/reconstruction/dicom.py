@@ -74,6 +74,8 @@ class AnatomicalDisplayFrame:
     axes: np.ndarray
     origin: np.ndarray
     uid: str
+    orientation_method: str = ""
+    axial_fallback: bool = False
 
     @classmethod
     def from_plan(cls, plan, *, uid=None):
@@ -92,14 +94,21 @@ class AnatomicalDisplayFrame:
                 or not np.allclose(axes @ axes.T, np.eye(3), atol=1e-6, rtol=0)
                 or np.linalg.det(axes) < 0):
             raise ValueError("部位显示坐标必须有有限的原点和右手正交三轴")
-        return cls(axes, origin, uid if uid is not None else new_uid())
+        return cls(axes, origin, uid if uid is not None else new_uid(),
+                   frame.get("method", ""), frame.get("axial_fallback", False))
 
     def map_plane(self, position, row, column):
         """首像素减去部位原点后投影；行列为自由向量，只做旋转。"""
         return self.axes @ (position - self.origin), self.axes @ row, self.axes @ column
 
     def derivation(self):
+        note = ""
+        if self.orientation_method in {"shoulder_scapular_body_fallback", "shoulder_patient_axes_fallback"}:
+            note = f"Approximate orientation: {self.orientation_method}. "
+        if self.axial_fallback:
+            note += "Axial MPR uses display superior axis. "
         return (
+            f"{note}"
             "Rigid anatomical display frame (left, posterior, superior). "
             f"Source LPS origin mm: {_format_point(self.origin)}. "
             "Axes in source LPS: " + "; ".join(_format_point(axis) for axis in self.axes)

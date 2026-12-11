@@ -110,6 +110,12 @@ class PlanningStage(BaseStage):
                         key: frame[key] for key in
                         ("origin", "left_right_axis", "anterior_posterior_axis", "superior_inferior_axis")
                     }
+                    if frame.get("method", "").startswith("shoulder_"):
+                        planned["display_anatomical_frame"]["method"] = frame["method"]
+                        if planned["slice_type"] == "MPR":
+                            axial = prev_result["anatomical_geometry"].get("local_frames", {}).get("axial_mpr", {})
+                            if axial.get("method") == "shoulder_frame_axial_fallback":
+                                planned["display_anatomical_frame"]["axial_fallback"] = True
                 plans.append(planned)
             all_warnings.extend(partial_result.warnings)
         planner_name = "+".join(planner_names)

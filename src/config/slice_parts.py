@@ -13,7 +13,7 @@ from .vrt import camera_settings, validate_vrt_resolution
 _PLANES = {"横状位", "冠状位", "矢状位"}
 _SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
 _REGION_TYPES = {"whole_range", "spine_range", "interspace"}
-_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee"}
+_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee", "shoulder"}
 _FACE_EXTENSION_FIELDS = (
     "top_mm",
     "bottom_mm",
@@ -81,6 +81,19 @@ def validate_slice_part_config(config: Mapping[str, Any]) -> None:
         _validate_part_config(slice_part, part_config, aliases)
 
 
+def validate_shoulder_vrt_labels(slice_part: str, labels: Sequence[str]) -> None:
+    """四个分侧协议的 VRT 均保留肩胛骨和锁骨；按变体决定是否显示整根肱骨。"""
+    side = {"左": "left", "右": "right"}.get(slice_part[:1])
+    variant = slice_part[1:]
+    if side is None or variant not in {"肩关节带肱骨", "肩关节不带肱骨"}:
+        raise ValueError(f"未知的肩关节 VRT 部位：{slice_part}")
+    expected = {f"scapula_{side}", f"clavicula_{side}"}
+    if variant == "肩关节带肱骨":
+        expected.add(f"humerus_{side}")
+    if set(labels) != expected:
+        raise ValueError(f"{slice_part}.vrt_visible_labels 应为同侧标签 {sorted(expected)}")
+
+
 def _validate_part_config(
     slice_part: str,
     part_config: Any,
@@ -111,9 +124,14 @@ def _validate_part_config(
     localization = part_config.get("localization")
     if not isinstance(localization, Mapping):
         raise ValueError(f"{slice_part}.localization 必须是对象")
+    localization_fields = {"pose", "regions", "spine_cpr"}
+    if isinstance(localization.get("pose"), Mapping) and localization["pose"].get("method") == "shoulder":
+        localization_fields.add("vrt_visible_labels")
+        names = _validate_alias_list(localization.get("vrt_visible_labels"), aliases, f"{slice_part}.vrt_visible_labels")
+        validate_shoulder_vrt_labels(slice_part, names)
     _reject_unknown_fields(
         localization,
-        {"pose", "regions", "spine_cpr"},
+        localization_fields,
         f"{slice_part}.localization",
     )
     regions = localization.get("regions")
@@ -277,7 +295,7 @@ def _validate_pose(
         raise ValueError(f"{prefix} 必须是对象")
     method = pose.get("method")
     if not isinstance(method, str) or method not in _POSE_METHODS:
-        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee")
+        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee/shoulder")
     allowed_fields = {"method", "roles"} if method == "hip" else {"method", "labels"}
     allowed_fields.add("display_frame")
     if pose.get("display_frame", "source") not in ("source", "anatomical"):
@@ -288,6 +306,10 @@ def _validate_pose(
     labels = []
     if method != "hip":
         labels = _validate_alias_list(pose.get("labels"), aliases, f"{prefix}.labels")
+    if method == "shoulder":
+        side = {"左": "left", "右": "right"}.get(slice_part[:1])
+        if side is None or set(labels) != {f"humerus_{side}", f"scapula_{side}"}:
+            raise ValueError(f"{prefix}.labels 需要与部位同侧的肱骨和肩胛骨")
     if method in {"hip", "spine"}:
         roles = pose.get("roles")
         if not isinstance(roles, Mapping):

@@ -143,6 +143,8 @@ class LocalizationExecutionMixin:
         }
         if correction_result.get("spine_label_sequence") is not None:
             payload["spine_label_sequence"] = correction_result["spine_label_sequence"]
+        if "vrt_for_reconstruction_path" in correction_result:
+            payload["vrt_for_reconstruction_path"] = correction_result["vrt_for_reconstruction_path"]
         context.set_stage_result(LocalizationStageResult(payload=payload))
 
         DebugLog(f"  已定位 {len(label_coordinates)} 个 label")

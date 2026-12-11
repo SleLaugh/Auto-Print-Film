@@ -10,6 +10,7 @@ from src.anatomy.brain import estimate_brain_frame_with_diagnostics
 from src.anatomy.hip import estimate_hip_frame_with_diagnostics
 from src.anatomy.knee_preparation import estimate_knee_frame
 from src.anatomy.lung import estimate_lung_frame_with_diagnostics
+from src.anatomy.shoulder import estimate_shoulder_frame
 from src.anatomy.spine import estimate_spine_frame_with_diagnostics
 from src.models import AnatomicalGeometryResult
 
@@ -38,6 +39,11 @@ def _brain(inputs: PoseInputs):
 
 def _knee(inputs: PoseInputs):
     return estimate_knee_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx)
+
+
+def _shoulder(inputs: PoseInputs):
+    return estimate_shoulder_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx,
+                                   include_axial_frame=inputs.include_axial_frame)
 
 
 def _lung(inputs: PoseInputs):
@@ -89,7 +95,7 @@ def _spine(inputs: PoseInputs):
 
 
 POSE_ESTIMATORS: dict[str, PoseEstimator] = {
-    "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
+    "shoulder": _shoulder, "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
 }
 
 

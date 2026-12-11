@@ -9,12 +9,15 @@ import SimpleITK as sitk
 
 from src.anatomy.body_regions import apply_body_transverse_regions
 from src.anatomy.regions import resolve_anatomical_regions
+from src.anatomy.shoulder import shoulder_coronal_localizer
 from src.core.context import ProcessingContext
 from src.core.resources import resource_operation
 from src.models import (
     AnatomicalAnalysisStageResult,
     LabelTarget,
 )
+from src.models.enums import PlaneTypeEnum
+from src.planning.straight import resolve_localizer_plane
 from src.utils import DebugLog, is_debug_file_enabled
 
 from .stage_localization import (
@@ -305,12 +308,26 @@ class AnatomicalAnalysisStage(LocalizationOperations):
                 label_pose_annotations=pose_annotations,
                 label_indices_zyx=(
                     {name: label_regions[name].indices_zyx for name in pose_labels}
-                    if pose_method in {"spine", "knee"} else None
+                    if pose_method in {"spine", "knee", "shoulder"} else None
+                ),
+                shoulder_axial_mpr=pose_method == "shoulder" and any(
+                    cfg.plane.value == "横状位" and cfg.slice_type.value == "MPR"
+                    for cfg in context.request.plane_configs
                 ),
                 pose_method=pose_method,
                 pose_roles=pose_roles,
                 lung_pose_support_mask=lung_pose_support_mask,
                 lung_pose_support_labels=lung_pose_support_labels,
+            )
+        if (pose_method == "shoulder" and "axial_mpr" in anatomical_geometry.local_frames
+                and resolve_localizer_plane(localization_result, "MPR", PlaneTypeEnum.横状位) == "冠状位"):
+            side = anatomical_diagnostics["side"]
+            label_map = self._load_label_map(workspace["dataset_json_path"])
+            ids = [label for bone in ("humerus", "scapula", "clavicula")
+                   for label in label_map[f"{bone}_{side}"]]
+            anatomical_diagnostics["coronal_localizer"] = shoulder_coronal_localizer(
+                image, ids, anatomical_geometry.global_frame, axial_frame=anatomical_geometry.local_frames["axial_mpr"],
+                humerus_ids=label_map[f"humerus_{side}"], scapula_ids=label_map[f"scapula_{side}"],
             )
         del lung_pose_support_mask
         if coverage_diagnostic is not None:

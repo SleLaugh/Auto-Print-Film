@@ -27,6 +27,12 @@
         "L5": "vertebrae_L5",
         "S1": "vertebrae_S1",
         "lung": "lung",
+        "humerus_left": "humerus_left",
+        "scapula_left": "scapula_left",
+        "clavicula_left": "clavicula_left",
+        "humerus_right": "humerus_right",
+        "scapula_right": "scapula_right",
+        "clavicula_right": "clavicula_right",
         "patella": "patella",
         "tibia": "tibia",
         "fibula": "fibula",
@@ -40,6 +46,138 @@
         "femur_right": "femur_right"
     },
     "slice_parts": {
+        "左肩关节带肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+            },
+            "localization": {
+                "vrt_visible_labels": ["humerus_left", "clavicula_left", "scapula_left"],
+                "pose": {"method": "shoulder", "display_frame": "anatomical", "labels": ["humerus_left", "scapula_left"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_left", "scapula_left"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_left", "scapula_left"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_left", "scapula_left"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左肩关节不带肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+            },
+            "localization": {
+                "vrt_visible_labels": ["scapula_left", "clavicula_left"],
+                "pose": {"method": "shoulder", "display_frame": "anatomical", "labels": ["humerus_left", "scapula_left"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_left", "scapula_left"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_left", "scapula_left"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_left", "scapula_left"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右肩关节带肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+            },
+            "localization": {
+                "vrt_visible_labels": ["humerus_right", "clavicula_right", "scapula_right"],
+                "pose": {"method": "shoulder", "display_frame": "anatomical", "labels": ["humerus_right", "scapula_right"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_right", "scapula_right"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_right", "scapula_right"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_right", "scapula_right"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右肩关节不带肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+            },
+            "localization": {
+                "vrt_visible_labels": ["scapula_right", "clavicula_right"],
+                "pose": {"method": "shoulder", "display_frame": "anatomical", "labels": ["humerus_right", "scapula_right"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_right", "scapula_right"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_right", "scapula_right"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_right", "scapula_right"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
         "左膝关节": {
             "enabled": true,
             "model_rules": {

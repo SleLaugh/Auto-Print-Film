@@ -102,6 +102,10 @@ def _body_outline(components, seeds, previous):
 
 
 def clean_knee_ct(raw_image, selected_seg_image, full_seg_image=None, label_map=None):
+    return clean_seeded_limb_ct(raw_image, selected_seg_image, full_seg_image, label_map, part_name="膝关节")
+
+
+def clean_seeded_limb_ct(raw_image, selected_seg_image, full_seg_image=None, label_map=None, *, part_name):
     """保留与同侧骨连通的整层肢体、体内低密度空间及皮肤外缘。
 
     仅在内存交换轴顺序进行轴向连通性分析；恢复源网格并保留体内原始 HU。
@@ -113,7 +117,7 @@ def clean_knee_ct(raw_image, selected_seg_image, full_seg_image=None, label_map=
                 or not np.allclose(raw_image.GetOrigin(), other_image.GetOrigin(), rtol=0, atol=1e-4)
                 or not np.allclose(raw_image.GetSpacing(), other_image.GetSpacing(), rtol=0, atol=1e-6)
                 or not np.allclose(raw_image.GetDirection(), other_image.GetDirection(), rtol=0, atol=1e-6)):
-            raise ValueError("膝关节清理所需原图与分割的物理几何不一致")
+            raise ValueError(f"{part_name}清理所需原图与分割的物理几何不一致")
     oriented = sitk.DICOMOrient(raw_image, 'LPS')
     source = sitk.GetArrayViewFromImage(oriented)
     selected = sitk.DICOMOrient(selected_seg_image, 'LPS')
@@ -133,7 +137,7 @@ def clean_knee_ct(raw_image, selected_seg_image, full_seg_image=None, label_map=
             other = opposite != 0
     populated = np.flatnonzero(np.any(bone, axis=(1, 2)))
     if not len(populated):
-        raise ValueError("同侧膝关节分割为空，无法清理")
+        raise ValueError(f"同侧{part_name}分割为空，无法清理")
     # 扩展约 2 mm 保留低密度皮肤边界，不闭合跨越大空气隙的床板。
     dx, dy = oriented.GetSpacing()[:2]
     nx, ny = int(np.ceil(2 / dx)), int(np.ceil(2 / dy))

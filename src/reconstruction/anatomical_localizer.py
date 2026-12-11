@@ -5,7 +5,7 @@ from itertools import product
 import numpy as np
 import SimpleITK as sitk
 
-from src.models.enums import LIMB_SLICE_PARTS
+from src.models.enums import LIMB_SLICE_PARTS, SHOULDER_SLICE_PARTS
 from src.reconstruction.dicom import AnatomicalDisplayFrame
 from src.reconstruction.localizer_grid import refined_display_grid
 
@@ -29,20 +29,32 @@ def _plane_bounds(image, reference, horizontal, vertical, normal):
     return coordinates.min(axis=0), coordinates.max(axis=0)
 
 
+def uses_patient_coronal_localizer(plan):
+    """肩部普通横切的定位层由患者坐标决定，独立于交付 DICOM 的参考系。"""
+    return (plan.get("slice_part") in SHOULDER_SLICE_PARTS and plan.get("plane") == "横状位"
+            and plan.get("slice_type") == "MPR" and plan.get("localizer_plane") == "冠状位")
+
+
 def sample_anatomical_localizer(image, plan):
     """通过取景前的同侧参考点，按配置状位在原 LPS 空间线性采样单层 CT。"""
     # 此处只使用方向和原点；派生参考系的 UID 在各窗写盘前统一分配。
     frame = AnatomicalDisplayFrame.from_plan(plan, uid="")
-    left, posterior, superior = frame.axes
+    if uses_patient_coronal_localizer(plan):
+        left, posterior, superior = np.eye(3)
+    else:
+        left, posterior, superior = frame.axes
     horizontal, vertical = {
         "横状位": (left, posterior),
         "冠状位": (left, -superior),
         "矢状位": (posterior, -superior),
     }[plan["localizer_plane"]]
     normal = np.cross(horizontal, vertical)
-    reference = frame.origin
     if plan.get("localizer_reference") is not None:
         reference = np.array([plan["localizer_reference"][axis] for axis in "xyz"])
+    elif frame is not None:
+        reference = frame.origin
+    else:
+        reference = np.median([[item["center"][k] for k in "xyz"] for item in plan["slices"]], axis=0)
     lower, upper = _plane_bounds(image, reference, horizontal, vertical, normal)
     source_axes = np.asarray(image.GetDirection()).reshape(3, 3)
     # 取沿屏幕轴走一单位源连续索引所对应的毫米数。置换或斜放的源图
@@ -60,7 +72,7 @@ def sample_anatomical_localizer(image, plan):
     )
     if plan.get("slice_part") in LIMB_SLICE_PARTS:
         # 参考点选层，本侧关节在配置定位面上的投影决定画框中心。
-        center = frame.origin - normal * ((frame.origin - reference) @ normal)
+        center = reference if frame is None else frame.origin - normal * ((frame.origin - reference) @ normal)
         pixel_spacing = np.asarray(spacing[:2])
         half_extent = (np.array(size[:2]) - 1) * pixel_spacing / 2
         required_extent = half_extent.copy()

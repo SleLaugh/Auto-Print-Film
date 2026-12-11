@@ -14,6 +14,10 @@ class SlicePartEnum(Enum):
     腰椎 = "腰椎"
     胸腰椎 = "胸腰椎"
     全脊柱 = "全脊柱"
+    左肩关节带肱骨 = "左肩关节带肱骨"
+    左肩关节不带肱骨 = "左肩关节不带肱骨"
+    右肩关节带肱骨 = "右肩关节带肱骨"
+    右肩关节不带肱骨 = "右肩关节不带肱骨"
     左膝关节 = "左膝关节"
     右膝关节 = "右膝关节"
     肺部 = "肺部"
@@ -25,7 +29,13 @@ class SlicePartEnum(Enum):
 
 
 # 已接入的四肢切割部位。左右前缀或启用标准解剖显示本身都不能决定定位图居中。
-LIMB_SLICE_PARTS = frozenset({SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value})
+SHOULDER_SLICE_PARTS = frozenset({
+    SlicePartEnum.左肩关节带肱骨.value,
+    SlicePartEnum.左肩关节不带肱骨.value,
+    SlicePartEnum.右肩关节带肱骨.value,
+    SlicePartEnum.右肩关节不带肱骨.value,
+})
+LIMB_SLICE_PARTS = SHOULDER_SLICE_PARTS | {SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value}
 
 
 class StudyTypeEnum(Enum):

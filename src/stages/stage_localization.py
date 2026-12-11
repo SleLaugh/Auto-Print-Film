@@ -183,6 +183,7 @@ class LocalizationOperations(
         lung_pose_support_labels: tuple[str, ...] = (),
         pose_method: str | None = None,
         pose_roles: Dict[str, list[str]] | None = None,
+        shoulder_axial_mpr: bool = False,
     ) -> tuple[AnatomicalGeometryResult | None, Dict[str, Any]]:
         """统一回正入口；颈椎横状位的局部方向仍由专用代码决定。"""
 
@@ -208,7 +209,7 @@ class LocalizationOperations(
             label_indices_zyx=label_indices_zyx,
             roles=roles,
             label_pose_annotations=label_pose_annotations,
-            include_axial_frame=slice_part == "颈椎",
+            include_axial_frame=slice_part == "颈椎" or shoulder_axial_mpr,
             lung_pose_support_mask=lung_pose_support_mask,
             lung_pose_support_labels=lung_pose_support_labels,
         ))
@@ -804,7 +805,7 @@ class LocalizationOperations(
                 'correction_applied': False,
                 'reason': 'correction_requested 为 false',
             }
-        if image is not None and pose_method in {"brain", "hip", "lung", "knee"}:
+        if image is not None and pose_method in {"brain", "hip", "lung", "knee", "shoulder"}:
             # 三维姿态在第五阶段计算，重建时一次采样到最终方向。
             # 此处不再分配整块 PCA 点云或先做整卷 XY 插值。
             return {

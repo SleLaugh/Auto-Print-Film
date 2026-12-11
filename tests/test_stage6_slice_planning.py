@@ -2516,6 +2516,7 @@ class Stage6SlicePlanningTest(unittest.TestCase):
 
         self.assertEqual(set(whole_range_slice_parts), {
             "左膝关节", "右膝关节",
+            "左肩关节带肱骨", "左肩关节不带肱骨", "右肩关节带肱骨", "右肩关节不带肱骨",
             "颈椎", "胸椎", "腰椎", "胸腰椎", "全脊柱", "肺部", "颅脑", "髋骨", "上腹部", "下腹部", "全腹部",
         })
 

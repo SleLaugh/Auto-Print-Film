@@ -10,7 +10,7 @@ import SimpleITK as sitk
 
 from src.anatomy.regions import resolve_anatomical_regions
 from src.models import AnatomicalBounds, AnatomicalFrame, AnatomicalGeometryResult, AxisBounds, PlaneConfig, Point3D, Request
-from src.models.enums import PlaneTypeEnum, SlicePartEnum
+from src.models.enums import SHOULDER_SLICE_PARTS, PlaneTypeEnum, SlicePartEnum
 from src.planning.base import select_planner
 from src.planning.spine_cpr import configured_spine_cpr_labels, configured_whole_range_spine_labels
 from src.planning.whole_range import build_whole_range_plan_from_bbox
@@ -84,7 +84,8 @@ def _fixture(*, constrained=True, local_frame=False):
 @pytest.mark.parametrize("part", [part for part in SlicePartEnum if part.value != "骶骨"])
 @pytest.mark.parametrize("plane", list(PlaneTypeEnum))
 def test_default_regions_preserve_existing_plane_geometry(part, plane):
-    _, localization = _fixture(constrained=False, local_frame=part is SlicePartEnum.颈椎)
+    has_axial_frame = part is SlicePartEnum.颈椎 or part.value in SHOULDER_SLICE_PARTS
+    _, localization = _fixture(constrained=False, local_frame=has_axial_frame)
     request = Request("/dicom", "/output", slice_part=part)
     config = PlaneConfig(plane, 2.0, 3.0, ["骨窗"])
     direct = deepcopy(localization)

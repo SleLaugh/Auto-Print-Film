@@ -12,6 +12,7 @@ def xyz(values):
     return dict(zip("xyz", values))
 
 
+@pytest.mark.parametrize("patient_shoulder", [False, True])
 @pytest.mark.parametrize("angle,reference_x,tilt", [(-30, 5.3, 0), (40, -4.7, 13)])
 @pytest.mark.parametrize("plane,stack_plane,horizontal,vertical", [
     ("矢状位", "横状位", (0, 1, 0), (0, 0, -1)),
@@ -19,7 +20,7 @@ def xyz(values):
     ("横状位", "冠状位", (1, 0, 0), (0, 1, 0)),
 ])
 def test_localizer_samples_requested_anatomical_plane_and_true_intersection(
-        angle, reference_x, tilt, plane, stack_plane, horizontal, vertical):
+        angle, reference_x, tilt, plane, stack_plane, horizontal, vertical, patient_shoulder):
     # 源体的 x/y/z 体素轴分别沿患者头/左/后。三个方向采用不同灰度斜率，
     # 使错误选侧、行列交换、二维镜像均会改变实际采样值。
     k, j, i = np.indices((25, 33, 29))
@@ -44,11 +45,16 @@ def test_localizer_samples_requested_anatomical_plane_and_true_intersection(
         "localizer_reference": xyz(reference),
         "slices": [{"center": xyz(reference + [0, 0, 1]), "normal": xyz(stack_normal)}],
     }
+    if patient_shoulder:
+        plan["slice_part"] = "右肩关节带肱骨"
     render = ReconstructionStage._build_plan_localizer_render(image, plan)
     background = render.background_image
     iop = np.fromstring(background.GetMetaData("0020|0037"), sep="\\").reshape(2, 3)
     origin = np.fromstring(background.GetMetaData("0020|0032"), sep="\\")
-    np.testing.assert_allclose(iop @ axes.T, [horizontal, vertical], atol=1e-8)
+    expected = np.array([horizontal, vertical])
+    if not (patient_shoulder and plane == "冠状位" and stack_plane == "横状位"):
+        expected = expected @ axes
+    np.testing.assert_allclose(iop, expected, atol=1e-8)
     plane_normal = np.cross(*iop)
     assert (origin - reference) @ plane_normal == pytest.approx(0, abs=1e-8)
 
@@ -206,3 +212,26 @@ def test_limb_canvas_extends_along_strongest_display_axis_for_outside_plane():
     np.testing.assert_allclose(origin, [-9, 10, 14])
     # 第一层在画面中央行经过 x=19；第二层与冠状面几乎平行，交线远在源视野外。
     assert render.line_alpha[10, 28] > 0.9
+
+
+def test_source_display_shoulder_uses_same_patient_coronal_pixels_and_intersections():
+    k, j, i = np.indices((21, 31, 35))
+    image = sitk.GetImageFromArray((i + 10*j + 100*k).astype(np.float32))
+    c, s = np.cos(np.deg2rad(25)), np.sin(np.deg2rad(25))
+    image.SetDirection((c, -s, 0, s, c, 0, 0, 0, 1))
+    origin = np.array(image.TransformIndexToPhysicalPoint((17, 15, 10)))
+    reference = origin + [0, 2, 0]
+    plan = {"slice_part": "右肩关节带肱骨", "plane": "横状位", "slice_type": "MPR",
+            "localizer_plane": "冠状位", "localizer_reference": xyz(reference),
+            "slices": [{"center": xyz(origin), "normal": xyz([0, 0, 1])}]}
+    source = ReconstructionStage._build_plan_localizer_render(image, plan)
+    frame = {"origin": xyz(origin), **dict(zip(
+        ("left_right_axis", "anterior_posterior_axis", "superior_inferior_axis"), map(xyz, np.eye(3))))}
+    anatomical = ReconstructionStage._build_plan_localizer_render(image, dict(plan, display_anatomical_frame=frame))
+    expected = source.background_image
+    iop = np.fromstring(expected.GetMetaData("0020|0037"), sep=chr(92))
+    np.testing.assert_allclose(iop, [1, 0, 0, 0, 0, -1], atol=1e-8)
+    ipp = np.fromstring(expected.GetMetaData("0020|0032"), sep=chr(92))
+    assert ipp[1] == pytest.approx(reference[1])
+    np.testing.assert_array_equal(sitk.GetArrayFromImage(expected), sitk.GetArrayFromImage(anatomical.background_image))
+    np.testing.assert_array_equal(source.line_alpha, anatomical.line_alpha)

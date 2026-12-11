@@ -17,7 +17,7 @@ from src.models import (
     Point3D,
     SlicePlan,
 )
-from src.models.enums import PlaneTypeEnum, SliceType
+from src.models.enums import PlaneTypeEnum, SHOULDER_SLICE_PARTS, SliceType
 from src.anatomy.orientation import patient_reference_axes
 from src.planning.geometry import (
     build_plane_stack_slices,
@@ -220,8 +220,8 @@ def build_whole_range_plan_from_bbox(
     """
     根据整体 bbox 构建指定状位的默认直线整切计划。
 
-    默认使用整体解剖坐标；颈椎横状位 MPR 使用垂直颈椎长轴的专用
-    局部坐标及完整目标投影。旧结果缺少局部坐标时沿用已有整体坐标。
+    颈椎和肩关节的横状位 MPR 使用各自的长轴局部坐标。
+    颈椎旧结果缺少局部坐标时沿用整体坐标。
     """
 
     region_id, region = (
@@ -242,10 +242,12 @@ def build_whole_range_plan_from_bbox(
     if geometry is not None:
         anatomical_frame = geometry.global_frame
         if (
-            request.slice_part.value == "颈椎"
-            and plane_config.plane == PlaneTypeEnum.横状位
+            plane_config.plane == PlaneTypeEnum.横状位
             and plane_config.slice_type is SliceType.MPR
+            and (request.slice_part.value == "颈椎" or request.slice_part.value in SHOULDER_SLICE_PARTS)
         ):
+            if request.slice_part.value in SHOULDER_SLICE_PARTS and "axial_mpr" not in geometry.local_frames:
+                raise ValueError("肩关节横状位 MPR 缺少肱骨干专用坐标")
             anatomical_frame = geometry.local_frames.get("axial_mpr", anatomical_frame)
         plan = _build_whole_range_plan_from_anatomical_frame(
             request=request,
@@ -257,6 +259,11 @@ def build_whole_range_plan_from_bbox(
             region_id=region_id,
             region=region,
         )
+        if (request.slice_part.value in SHOULDER_SLICE_PARTS and plane_config.slice_type is SliceType.MPR
+                and plane_config.plane == PlaneTypeEnum.横状位 and plan.localizer_plane == "冠状位"):
+            selection = localization_result.get("anatomical_geometry_diagnostics", {}).get("coronal_localizer")
+            if selection:
+                plan.localizer_reference = Point3D(*selection["reference_lps"])
         return _apply_localizer_preferences(
             plan,
             request.slice_part.value,

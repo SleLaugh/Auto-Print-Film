@@ -34,6 +34,7 @@ class SegmentationModelMatchingTest(unittest.TestCase):
             "颅脑": 901, "颈椎": 292, "胸椎": 292, "腰椎": 292, "胸腰椎": 292, "全脊柱": 292,
             "髋骨": 902, "肺部": 903, "左膝关节": 947, "右膝关节": 947,
             "上腹部": 701, "下腹部": 701, "全腹部": 701,
+            "左肩关节带肱骨": 930, "左肩关节不带肱骨": 930, "右肩关节带肱骨": 930, "右肩关节不带肱骨": 930,
         }
         self.assertEqual(set(primary), {
             name for name, part in self.config["slice_parts"].items() if part["enabled"]

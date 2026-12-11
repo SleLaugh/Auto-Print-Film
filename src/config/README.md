@@ -49,10 +49,11 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 `pose.fit_excluded_labels`、区域内的标签引用和 `spine_cpr.excluded_labels`，
 都必须先在 `label_aliases` 中定义。别名数组中的顺序保留，不能重复填写同一别名。
 
-当前配置包含以下标签组：
+当前配置中的常用标签包括
 
 - 脊柱：`C1`–`C7`、`T1`–`T12`、`L1`–`L5`、`S1`；
 - 单体或成对结构：`lung`、`brain`、`hip_left`、`hip_right`。
+- 肩关节使用 `humerus_left`、`scapula_left`、`clavicula_left` 及对应的 `_right` 标签。每侧用肱骨和肩胛骨定向，两种 VRT 都显示同侧可见的锁骨和肩胛骨。
 
 颅脑的配置目标仍是 `brain`，不增加听眦线、AC-PC、手工标志点或斜切开关。
 第五阶段默认逐病例以脑形态估计前后倾角，不设绝对倾角上下限；分割或方向证据
@@ -168,6 +169,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 | 颈椎、胸椎、腰椎、胸腰椎、全脊柱 | `292` | GPU |
 | 髋骨 | `902` | GPU |
 | 肺部 | `903` | GPU |
+| 左右肩关节，各分带肱骨和不带肱骨 | `930` | 默认 CPU |
 | 左膝关节、右膝关节 | `947` | 默认 CPU |
 | 上腹部、下腹部、全腹部 | `701` | 默认 CPU |
 
@@ -177,7 +179,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 镜像增强，`NibabelIO` 也不自动归一数组方向；直接传入 LPS 存储的正式 CT 会造成输入约定
 不一致。本设置只规范该模型的临时推理输入，不改权重、模型文件或原九部位配置。
 
-当前启用以上六个模型。原中厚层模型 `297`、`298` 已退出默认路由。`315` 只保留在
+当前启用以上七个模型。原中厚层模型 `297`、`298` 已退出默认路由。`315` 只保留在
 重采样设备和超时配置中，没有启用的部位规则引用它；`294` 已不在当前模型规则中。
 
 如需接入自定义模型，可在对应规则中填写 `configuration: "3d_lowres"`、`fold: "all"`
@@ -223,7 +225,7 @@ nnUNet_results/Dataset<ID>_<名称>/
 入口相对路径在源码运行时解析为项目脚本，在发布程序中解析为包内
 `_internal/nnunet_adapter/nnunet_gpu_export.py`；旧发布包须重新构建并整体更新。
 `export_resampling_device_by_model` 的键为任意正整数模型 ID 字符串，值只能为 `cpu`
-或 `gpu`，未列出的模型默认 `cpu`，当前 `701`、`947` 使用默认 CPU 重采样。将某项改成
+或 `gpu`，未列出的模型默认 `cpu`，当前 `701`、`930`、`947` 使用默认 CPU 重采样。将某项改成
 `cpu` 即可让该模型使用 CPU，例如 `"903": "cpu"`。应用按本次选中的模型 ID 精确匹配，
 不依赖训练计划的数据集名称，也不会匹配其他编号的前缀。
 `acceleration_scheme` 只能为 `scheme2` 或 `scheme6`：当前 `scheme6` 为 GPU 模型启用
@@ -570,6 +572,7 @@ slice_target_size_mm只记录每层诊断。实际间距字段为output_spacing_
 | 全脊柱 | 是 | `C2`–`S1` 整体范围 | 横 MPR、冠 MPR/CPR、矢 MPR/CPR |
 | 肺部 | 是 | `lung`–`lung` 整体范围 | 横 MPR、冠 MPR、矢 MPR |
 | 骶骨 | 否 | — | — |
+| 左右肩关节，各分带肱骨和不带肱骨 | 是 | 横 MPR 优先沿肱骨干定向，覆盖肩胛骨主体、近端肱骨及可信分离头部；VRT 优先按盂面定向 | 横 MPR、三状位 VRT |
 | 左膝关节、右膝关节 | 是 | 同侧已确认骨的可见范围，按股胫纵轴和可用前后标志回正 | 横 MPR、三状位 VRT |
 | 髋骨 | 是 | `hip_left`–`hip_right` 整体范围 | 横 MPR、冠 MPR、矢 MPR |
 | 上腹部 | 是 | 肝上界至双髋较高上界；横向使用区域内体表 | 横 MPR、冠 MPR、矢 MPR |
@@ -645,3 +648,7 @@ python -c "from src.config import load_slice_part_config; load_slice_part_config
 ```bash
 python -m pytest -q tests/test_config_loader.py tests/test_segmentation_model_matching.py
 ```
+
+### 肩关节的 VRT 显示标签
+
+`localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 930 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)

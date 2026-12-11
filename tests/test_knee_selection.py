@@ -12,11 +12,11 @@ LABELS = {name: [i] for i, name in enumerate(
 
 
 @pytest.mark.parametrize("part", ["左膝关节", "右膝关节"])
-def test_knee_request_uses_947_and_supports_axial_mpr(part):
+def test_knee_request_uses_953_and_supports_axial_mpr(part):
     assert SlicePartEnum(part).value == part
     assert (part, "MPR", "横状位") in CapabilityRegistry.current().supported
     for thickness in (1, 2, 3):
-        assert SegmentationStage()._match_model(part, "CT", thickness)["model_id"] == 947
+        assert SegmentationStage()._match_model(part, "CT", thickness)["model_id"] == 953
 
 
 def phantom():
@@ -108,7 +108,7 @@ def test_joint_selection_stage_publishes_cleaned_ct_and_shared_frame(tmp_path, f
     request = Request(dicom_dir=str(tmp_path), output_dir=str(tmp_path / 'out'),
                       slice_part=SlicePartEnum.右膝关节, scan_thickness=1)
     context = ProcessingContext(request)
-    context.set_result('segmentation', {'seg_path': str(tmp_path / 'seg.nii.gz'), 'model': {'model_id': 947}})
+    context.set_result('segmentation', {'seg_path': str(tmp_path / 'seg.nii.gz'), 'model': {'model_id': 953}})
     context.set_result('preprocessing', {'nifti_path': str(tmp_path / 'raw.nii.gz')})
     for stage in (SpatialCorrectionStage(), LocalizationStage(), AnatomicalAnalysisStage()):
         stage.execute(context)

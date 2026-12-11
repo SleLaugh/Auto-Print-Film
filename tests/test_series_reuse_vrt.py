@@ -165,7 +165,7 @@ def test_vrt_validated_local_segmentation_survives_without_shared_snapshots(knee
     assert second.success, second.errors
     assert not second.context.metadata["series_reuse_session"].segmentation_hit
     assert len(calls) == 1
-    local_seg = root / "A/cache/947/segmentation/seg.nii.gz"
+    local_seg = root / "A/cache/953/segmentation/seg.nii.gz"
     local_seg.touch()
     shutil.rmtree(root / "A/cache/series_reuse/v1")
     third = _pipeline().run(request)

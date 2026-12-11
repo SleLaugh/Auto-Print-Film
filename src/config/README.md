@@ -170,7 +170,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 | 髋骨 | `902` | GPU |
 | 肺部 | `903` | GPU |
 | 左右肩关节，各分带肱骨和不带肱骨 | `930` | 默认 CPU |
-| 左膝关节、右膝关节 | `947` | 默认 CPU |
+| 左膝关节、右膝关节 | `953` | 默认 CPU |
 | 上腹部、下腹部、全腹部 | `701` | 默认 CPU |
 
 骶骨仍为禁用部位。分割质量按相应部位、扫描层厚和实际病例验证。
@@ -225,7 +225,7 @@ nnUNet_results/Dataset<ID>_<名称>/
 入口相对路径在源码运行时解析为项目脚本，在发布程序中解析为包内
 `_internal/nnunet_adapter/nnunet_gpu_export.py`；旧发布包须重新构建并整体更新。
 `export_resampling_device_by_model` 的键为任意正整数模型 ID 字符串，值只能为 `cpu`
-或 `gpu`，未列出的模型默认 `cpu`，当前 `701`、`930`、`947` 使用默认 CPU 重采样。将某项改成
+或 `gpu`，未列出的模型默认 `cpu`，当前 `701`、`930`、`953` 使用默认 CPU 重采样。将某项改成
 `cpu` 即可让该模型使用 CPU，例如 `"903": "cpu"`。应用按本次选中的模型 ID 精确匹配，
 不依赖训练计划的数据集名称，也不会匹配其他编号的前缀。
 `acceleration_scheme` 只能为 `scheme2` 或 `scheme6`：当前 `scheme6` 为 GPU 模型启用
@@ -271,6 +271,7 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 | --- | --- | --- |
 | `brain` | `labels` | 脑区标签，沿用脑部形态回正。 |
 | `lung` | `labels` | 肺区标签，沿用肺部回正及既有可选辅助证据。 |
+| `shoulder` | `labels` | 使用同侧肱骨和肩胛骨建立体位。横状位 MPR 优先按近端肱骨干定向，VRT 的选骨范围由 `localization.vrt_visible_labels` 指定。 |
 | `knee` | `labels` | 同侧股骨与胫骨必须可信配对。髌骨与腓骨有可靠分割时参与回正、取景及侧别复核。使用同侧完整 CT 体表清理。 |
 | `hip` | `roles.left`、`roles.right` | 左、右髋骨别名；无需在 `labels` 重复填写。 |
 | `spine` | `labels`、`roles.start`、`roles.end` | `labels` 显式列出参与回正的椎体；端点角色用于方向参考，必须包含在 `labels` 中。 |

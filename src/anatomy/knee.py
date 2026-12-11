@@ -1,4 +1,4 @@
-"""从 947 分割中按患者 LPS 坐标提取请求侧的完整骨标签。"""
+"""从膝关节模型分割中按患者 LPS 坐标提取请求侧的完整骨标签。"""
 
 from dataclasses import dataclass
 

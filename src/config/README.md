@@ -652,4 +652,6 @@ python -m pytest -q tests/test_config_loader.py tests/test_segmentation_model_ma
 
 ### 肩关节的 VRT 显示标签
 
+校验器先展开业务别名，再核对模型的实际标签名。业务别名可以改名，引用处要一起更新。回正标签展开后必须恰好是同侧肱骨和肩胛骨。将 930 的整根肱骨换成两个自定义的头部、骨干标签会在配置校验阶段被拒绝。
+
 `localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 930 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)

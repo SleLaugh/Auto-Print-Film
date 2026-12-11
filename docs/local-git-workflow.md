@@ -92,6 +92,12 @@ git push --dry-run
 
 测试目录有独立的 Python 环境。本机解释器位于 `/opt/apf-python/cpython-3.11-linux-x86_64-gnu/bin/python`。换机时用 Python 3.10 或 3.11 在 `test` 下执行 `python -m venv .venv`，再用 `.venv/bin/python -m pip install -r requirements-dev.txt` 安装测试依赖。
 
+### test 显示干净但同步失败
+
+先比较 `dev` 与 `test` 的 `git log -1 --oneline`。提交号相同且 `test` 工作区干净，说明该版已送达，原提交可直接用于验收。再看 VS Code 的「输出 → Git」，按失败的命令和远端定位问题。以 2026-12-11 的一次同步为例，`git push test main:main` 已将 `2ca4112` 送到本机。随后 `test` 对 `origin` 的拉取与推送都报 `gnutls_handshake() failed`，当时到 GitHub 的 HTTPS 握手中断。
+
+在 `test` 重试 `git push --dry-run` 可核对当时的连接及拟推送范围。预演通过后，仍按验收流程决定何时发布。实际发布结果以远端 `main` 的提交号为准。单凭这条 TLS 报错无法定位具体网络环节。
+
 ## 本轮决定与验证记录（2026-12-08）
 
 - 开始时试过开发分支配合 `main` 测试工作树，最终选定两个独立本地仓库。开发、送测和修复都可在本机完成，发布沿用现有 GitHub 仓库的 `main`，无需在 GitHub 创建仓库或发起合并。

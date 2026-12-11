@@ -41,7 +41,7 @@
   `transverse_source=body` 在第五阶段仅用所选头脚范围内的 CT 体表补充 LR/AP，
   识别不足的源层以该层原视野补足并记录 `transverse_support`。仅保守排除可靠分离手臂，
   不移动已求解的方向或头脚边界；省略字段默认 `labels`，既有部位不提取体表。
-  定义限制与模型说明见[腹部接入设计](../../architecture/2026-11-18-上下腹部接入设计.md)。
+  取景前尝试排除连接的后方薄床翼，保护厚实组织与标签，方向或形态不可靠时保留。见[腹部去床板](../../architecture/2026-11-18-上下腹部接入设计.md#腹部去床板与保留条件)。
 - 混合请求通过 `resolved_cut_configs` 同时转交独立范围：普通 MPR 使用
   `whole_range.regions`，CPR 使用 `spine_range`，椎间隙使用 `interspace.intervals`。
   第五阶段把普通 MPR 各区域求解成 `anatomical_regions`，与回正 `anatomical_geometry`

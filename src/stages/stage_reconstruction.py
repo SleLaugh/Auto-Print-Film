@@ -28,6 +28,7 @@ from src.models import ReconstructionStageResult, WindowPreset
 from src.models.enums import SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
+from src.reconstruction.abdomen_table import abdomen_sampling_image
 from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
 from src.reconstruction.vrt_gpu import render_formal_views
 from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
@@ -216,6 +217,12 @@ class ReconstructionStage(BaseStage):
                 raise ValueError("整组居中需要 seg_for_reconstruction_path")
             with resource_operation("reconstruction", "read_segmentation", path=str(segmentation_path)):
                 segmentation = sitk.ReadImage(str(segmentation_path))
+        # 只在腹部正式片采样前尝试一次去床。取景、定位图与源图灰度统计仍使用原 CT。
+        sampling_image = image
+        if slice_plans and request.slice_part.value in {"上腹部", "下腹部", "全腹部"}:
+            with resource_operation("reconstruction", "abdomen_table") as details:
+                sampling_image = abdomen_sampling_image(image, segmentation)
+                details["applied"] = sampling_image is not image
         anatomical_analysis = context.get_result("anatomical_analysis") or {}
         # 与第六阶段消费相同的展平结果。脑区仍是独立切割目标，骨性支持
         # 只能在最终脑 SI 范围及计划允许的颅顶余量内取景，不通过坐标表扩展层组。
@@ -358,6 +365,7 @@ class ReconstructionStage(BaseStage):
                                 ),
                                 hu_cache_session=reuse_session,
                                 localizer_intensity_cache=localizer_intensity_cache,
+                                sampling_image=sampling_image,
                             )
                         )
                     finally:
@@ -401,6 +409,7 @@ class ReconstructionStage(BaseStage):
         hu_cache_dir: Path | None = None,
         hu_cache_session: Any = None,
         localizer_intensity_cache: _LocalizerIntensityCache | None = None,
+        sampling_image: sitk.Image | None = None,
     ) -> Dict[str, Any]:
         """
         执行一个切片计划。
@@ -490,7 +499,9 @@ class ReconstructionStage(BaseStage):
                 extent_mm=sampling_plan.get("extent_mm"),
                 output_spacing_mm=sampling_plan.get("output_spacing_mm"),
             ) as details:
-                sampled_image = resampler.sample_slice(image, sampling_plan, planned_slice)
+                sampled_image = resampler.sample_slice(
+                    image if sampling_image is None else sampling_image, sampling_plan, planned_slice,
+                )
                 if isinstance(sampled_image, sitk.Image):
                     details["size_xyz"] = sampled_image.GetSize()
             if (

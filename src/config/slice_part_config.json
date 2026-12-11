@@ -1201,7 +1201,7 @@
                     "default": {
                         "type": "whole_range",
                         "transverse_source": "body",
-            "target_labels": ["liver", "hip_left", "hip_right"],
+                        "target_labels": ["liver", "hip_left", "hip_right"],
                         "bounds": {
                             "upper": {
                                 "labels": ["liver"],

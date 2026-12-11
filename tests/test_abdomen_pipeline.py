@@ -226,3 +226,26 @@ def test_whole_abdomen_does_not_require_kidneys_or_add_their_thirty_mm_offset(tm
                        for name in ("femur_left", "femur_right")),
     })
     assert len(context.get_result("planning")["plans"]) == 3
+
+
+def test_abdomen_table_cleanup_only_changes_formal_sampling(tmp_path, monkeypatch):
+    """三状位只准备一次去床副本，原片始终用于定位图。"""
+    context, *_ = _fixture(tmp_path, SlicePartEnum.全腹部, 100., monkeypatch)
+    for stage in (SpatialCorrectionStage(), LocalizationStage(), AnatomicalAnalysisStage(), PlanningStage()):
+        stage.execute(context)
+    calls = []
+
+    def sampling_copy(image, segmentation):
+        calls.append(image)
+        replacement = sitk.Image(image.GetSize(), sitk.sitkInt16)
+        replacement.CopyInformation(image)
+        return replacement - 1024
+
+    monkeypatch.setattr("src.stages.stage_reconstruction.abdomen_sampling_image", sampling_copy, raising=False)
+    ReconstructionStage({"parallel": False}).execute(context)
+    assert len(calls) == 1
+    for output in context.get_result("reconstruction")["outputs"]:
+        directory = Path(output["window_outputs"]["腹部窗"])
+        assert not pydicom.dcmread(directory / "2.dcm").pixel_array.any()
+        localizer = pydicom.dcmread(directory / "Localizer.dcm").pixel_array
+        assert np.count_nonzero(localizer) > localizer.size / 4

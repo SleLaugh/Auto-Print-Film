@@ -76,6 +76,68 @@ def _separate_posterior_table(
     return anterior > accepted_posterior + 1e-7
 
 
+def _without_attached_table(
+    component: np.ndarray, distance: np.ndarray, spacing_yx: np.ndarray,
+    direction_xy: np.ndarray, target: np.ndarray,
+) -> np.ndarray:
+    """仅从腹部取景轮廓排除后方长薄床翼，保留目标和所有厚实组织。
+
+    在填孔前检查真实阈上像素，避免中空床架变成实心。方向不明确、
+    缺少宽厚躯干或突出部分不符合薄床特征时，直接沿用输入组件。
+    """
+
+    # 输入按 y/x 排列，转到患者前→后、右→左的面内顺序，允许翻转与换轴。
+    lr, ap = np.argmax(np.abs(direction_xy), axis=1)
+    if lr == ap or min(abs(direction_xy[0, lr]), abs(direction_xy[1, ap])) < 0.98:
+        return component
+    dy, dx = spacing_yx[[1 - ap, 1 - lr]]
+    y_step, x_step = int(np.sign(direction_xy[1, ap])), int(np.sign(direction_xy[0, lr]))
+
+    def patient_view(array: np.ndarray) -> np.ndarray:
+        return (array if lr == 0 else array.T)[::y_step, ::x_step]
+
+    core = patient_view(distance) >= _MIN_BODY_RADIUS_MM
+    ys = np.flatnonzero(core.any(axis=1))
+    xs = np.flatnonzero(core.any(axis=0))
+    if not len(xs) or (xs[-1] - xs[0]) * dx < 100 or (ys[-1] - ys[0]) * dy < 60:
+        return component
+    # 厚实区最外点到皮肤约有一个半径，再向外保护 4 mm。
+    guard = _MIN_BODY_RADIUS_MM + 4.0
+    # 床翼可能在臀部边缘向上弯。按当前行附近的实心组织保护两侧，
+    # 同时保留左右厚组织之间的所有像素，不能切入体内空腔或两骨之间。
+    size = tuple(2 * int(np.ceil(guard / step)) + 1 for step in (dy, dx))
+    envelope = ndimage.maximum_filter(core, size=size, mode="constant", cval=0)
+    covered = envelope.any(axis=1)
+    left = envelope.argmax(axis=1)
+    right = envelope.shape[1] - 1 - envelope[:, ::-1].argmax(axis=1)
+    x = np.arange(envelope.shape[1])
+    outside = patient_view(component) & (
+        ~covered[:, None] | (x < left[:, None]) | (x > right[:, None])
+    )
+    if not outside.any():
+        return component
+    groups, _ = ndimage.label(outside, np.ones((3, 3)))
+    result = component.copy()
+    kept = patient_view(result)
+    protected = patient_view(target)
+    for index, box in enumerate(ndimage.find_objects(groups), 1):
+        height, width = box
+        span = (width.stop - width.start) * dx
+        if height.start < (ys[0] + 2 * ys[-1]) / 3 or span < 12:
+            continue
+        tail = groups[box] == index
+        # 只去掉左右延伸的薄壳，不能按一条水平线切掉整个后背。
+        if np.any(protected[box] & tail):
+            continue
+        # 中空床架的多层薄壁分别计厚。补一圈背景以免紧贴包围框时高估半径。
+        # 短翼证据较弱，只排除极薄的边缘。
+        max_radius = 1.5 if span < 20 else 5.0
+        if ndimage.distance_transform_edt(np.pad(tail, 1), sampling=(dy, dx)).max() > max_radius:
+            continue
+        kept[box][tail] = False
+    return result
+
+
 def _body_slice(
     hu: np.ndarray,
     spacing_yx: np.ndarray,
@@ -83,6 +145,7 @@ def _body_slice(
     *,
     preserve_small_components: bool = False,
     patient_in_plane_axes: np.ndarray | None = None,
+    table_target: np.ndarray | None = None,
 ) -> np.ndarray:
     """先分离身体和扫描床，再仅对身体闭合、填补肺等内部空腔。"""
 
@@ -106,13 +169,21 @@ def _body_slice(
         padded = np.pad(component, tuple((int(value), int(value)) for value in padding))
         # 薄而弯曲的扫描床也可能有很大的 bbox，须按实心物理厚度排除。
         # 检查必须在填孔前进行，不能把中空的床架填成厚实的“人体”。
-        if ndimage.distance_transform_edt(padded, sampling=spacing_yx).max() < _MIN_BODY_RADIUS_MM:
+        distance = ndimage.distance_transform_edt(padded, sampling=spacing_yx)
+        if distance.max() < _MIN_BODY_RADIUS_MM:
+            del distance
             rejected_components.append((index, bounds))
             continue
+        unpad = tuple(slice(int(v), -int(v)) for v in padding)
+        if table_target is not None and patient_in_plane_axes is not None:
+            padded[unpad] = _without_attached_table(
+                component, distance[unpad], spacing_yx, patient_in_plane_axes / spacing_yx[::-1],
+                table_target[bounds],
+            )
+        del distance
         filled = ndimage.binary_fill_holes(padded)
         closed = ndimage.binary_closing(filled, structure=footprint)
         closed = ndimage.binary_fill_holes(closed)
-        unpad = tuple(slice(int(value), -int(value)) for value in padding)
         result[bounds] |= closed[unpad]
         accepted_bounds.append(bounds)
     for index, bounds in rejected_components:
@@ -183,6 +254,7 @@ def build_body_framing_support(
     exclude_arms: bool = False,
     preserve_small_components: bool = False,
     separate_arms_only: bool = False,
+    exclude_attached_table: bool = False,
 ) -> BodyFramingSupport | None:
     """提取身体外轮廓；无可识别身体时返回 None，由调用方保留原取景。
 
@@ -200,6 +272,7 @@ def build_body_framing_support(
     与身体厚度接近或已和身体连通的垫子/设备不能仅凭 HU 可靠区分，可能被包含。
     exclude_arms 与 separate_arms_only 同时为真时，仅删除有可靠中央躯干
     支持的独立外围组件，不启用针对肺部的连接手臂骨芯/分水岭识别。
+    exclude_attached_table 仅在腹部有目标掩膜与可信方向时尝试排除连接薄床。
     """
 
     if image.GetDimension() != 3:
@@ -226,7 +299,7 @@ def build_body_framing_support(
         and abs(direction[0, lateral_axis]) >= 0.8
         and abs(direction[2, 2]) >= 0.8
     )
-    if exclude_arms and target_mask is not None and arm_orientation_supported:
+    if (exclude_arms or exclude_attached_table) and target_mask is not None and arm_orientation_supported:
         if target_mask.GetDimension() != 3:
             raise ValueError("躯干取景的目标 Mask 需要三维图像")
         if (target_mask.GetSize() != image.GetSize()
@@ -241,6 +314,7 @@ def build_body_framing_support(
         ys = np.flatnonzero(np.any(target_array, axis=(0, 2)))
         if len(xs) and len(ys):
             target_bounds_xy = (int(xs[0]), int(xs[-1]), int(ys[0]), int(ys[-1]))
+    table_targets = target_array if exclude_attached_table and target_bounds_xy is not None else None
     points = []
     separated_arms = False
     for z, hu in enumerate(sitk.GetArrayViewFromImage(image)):
@@ -248,10 +322,11 @@ def build_body_framing_support(
             hu, spacing_yx, footprint,
             preserve_small_components=preserve_small_components,
             patient_in_plane_axes=patient_in_plane_axes,
+            table_target=table_targets[z] if table_targets is not None else None,
         )
         if not np.any(body):
             continue
-        if target_bounds_xy is not None:
+        if exclude_arms and target_bounds_xy is not None:
             if lateral_axis == 1:
                 x_min, x_max, y_min, y_max = target_bounds_xy
                 trunk = extract_trunk_slice(

@@ -54,7 +54,7 @@ class _BodyRegionProjector:
             image, target_mask=target_mask, exclude_arms=True,
             # 区域范围使用已确认的身体主体；不能再纳入被厚度门槛拒绝的
             # 独立外围薄层，否则稍厚弧床会重新撑大冠、矢状切片范围。
-            preserve_small_components=False, separate_arms_only=True,
+            preserve_small_components=False, separate_arms_only=True, exclude_attached_table=True,
         )
         self.points = np.empty((0, 3)) if support is None else support.points_xyz
         self.support_region = "unavailable" if support is None else support.region

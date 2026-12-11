@@ -212,3 +212,89 @@ def test_mask_geometry_mismatch_and_no_source_intersection_are_explicit_errors()
         _apply(image, _region((0, 4)), wrong)
     with pytest.raises(ValueError, match="身体区域 abdomen.*没有可用交集"):
         _apply(image, _region((20, 30)))
+
+
+@pytest.mark.parametrize("storage", ["original", "flip", "swap"])
+def test_abdomen_ignores_posterior_table_connected_to_skin_without_changing_ct(storage):
+    raw = np.full((3, 240, 320), -1024, dtype=np.int16)
+    raw[:, 30:160, 70:250] = 30
+    raw[:, 159:201, 159:161] = 200
+    raw[:, 199:202, 15:305] = 200
+    raw[:, 145:202, 15:18] = 200
+    raw[:, 145:202, 302:305] = 200
+    target = np.zeros_like(raw, dtype=np.uint8)
+    target[:, 60:120, 130:190] = 1
+    image, mask = (_image(a) for a in (raw, target))
+    if storage == "flip":
+        image, mask = (sitk.Flip(a, [False, True, False]) for a in (image, mask))
+    if storage == "swap":
+        image, mask = (sitk.PermuteAxes(a, [1, 0, 2]) for a in (image, mask))
+    original = sitk.GetArrayFromImage(image)
+    bounds = _bounds(_apply(image, _region((-0.5, 2.5)), mask))
+    assert 55 < bounds[0, 0] <= 69.5 and 249.5 <= bounds[0, 1] < 264
+    assert bounds[1, 0] == 29.5 and 159.5 <= bounds[1, 1] < 175
+    np.testing.assert_array_equal(sitk.GetArrayFromImage(image), original)
+    # 共享取景函数的默认调用仍保留连接组件。
+    assert build_body_framing_support(image).points_xyz[:, 1].max() == 201
+
+
+def test_abdomen_uses_wall_thickness_for_a_connected_hollow_table():
+    raw = np.full((2, 240, 320), -1024, dtype=np.int16)
+    raw[:, 30:160, 70:250] = 30
+    raw[:, 159:191, 159:161] = 200
+    # 两条薄横梁通过两侧薄壁相连，不能用填孔后的厚度或两层厚度之和判断。
+    raw[:, 190:194, 15:305] = 200
+    raw[:, 220:224, 15:305] = 200
+    raw[:, 190:224, 15:19] = 200
+    raw[:, 190:224, 301:305] = 200
+    target = np.zeros_like(raw, dtype=np.uint8)
+    target[:, 60:120, 130:190] = 1
+    result = _apply(_image(raw), _region((-0.5, 1.5)), _image(target))
+    assert 159.5 <= _bounds(result)[1, 1] < 175
+
+
+@pytest.mark.parametrize("case", ["empty", "target", "anterior", "thick", "oblique", "short"])
+def test_abdomen_keeps_uncertain_or_protected_extensions(case):
+    raw = np.full((2, 240, 320), -1024, dtype=np.int16)
+    raw[:, 30:160, 70:250] = 30
+    # 与主体连接的细长物。缺少可靠目标、与标签重叠、靠前、较厚、
+    # 方向无法确认或伸出距离较短时均须保留。
+    y = 40 if case == "anterior" else 143
+    x = 55 if case == "short" else 10
+    raw[:, y:y + (14 if case == "thick" else 3), x:71] = 50
+    target = np.zeros_like(raw, dtype=np.uint8)
+    if case != "empty":
+        target[:, 60:120, 130:190] = 1
+    if case == "target":
+        target[:, y, x + 1] = 1
+    angle = np.deg2rad(25 if case == "oblique" else 0)
+    axes = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0., 0., 1.]])
+    image, mask = (_image(a, direction=axes) for a in (raw, target))
+    result = _apply(image, _region((-0.5, 1.5), axes), mask)
+    assert _bounds(result)[0, 0] == pytest.approx(x - 0.5)
+
+
+def test_short_exposed_wing_is_measured_from_local_skin_not_the_widest_body_row():
+    raw = np.full((3, 220, 320), -1024, dtype=np.int16)
+    raw[:, 30:145, 55:265] = 20
+    raw[:, 145:182, 118:202] = 20
+    raw[:, 178:181, 40:119] = 200
+    target = np.zeros_like(raw, dtype=np.uint8)
+    target[:, 50:100, 120:200] = 1
+    # 床翼只比躯干最宽处突出 15 mm，但在接触行实际向外伸出 78 mm。
+    region = _apply(_image(raw), _region((-0.5, 2.5)), _image(target))
+    np.testing.assert_allclose(_bounds(region)[:2], ((54.5, 264.5), (29.5, 181.5)))
+
+
+@pytest.mark.parametrize("thickness", [1, 8])
+def test_short_posterior_wing_requires_a_thin_wall(thickness):
+    raw = np.full((2, 220, 320), -1024, dtype=np.int16)
+    raw[:, 30:180, 70:250] = 30
+    raw[:, 155:155 + thickness, 49:71] = 200
+    target = np.zeros_like(raw, dtype=np.uint8)
+    target[:, 65:110, 90:200] = 1
+    left = _bounds(_apply(_image(raw), _region((-0.5, 1.5)), _image(target)))[0, 0]
+    if thickness == 1:
+        assert 60 < left <= 69.5
+    else:
+        assert left == 48.5

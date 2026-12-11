@@ -33,6 +33,8 @@
         "humerus_right": "humerus_right",
         "scapula_right": "scapula_right",
         "clavicula_right": "clavicula_right",
+        "ulna": "ulna",
+        "radius": "radius",
         "patella": "patella",
         "tibia": "tibia",
         "fibula": "fibula",
@@ -161,6 +163,262 @@
                         "bounds": {
                             "upper": {"labels": ["humerus_right", "scapula_right"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
                             "lower": {"labels": ["humerus_right", "scapula_right"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 931}]
+            },
+            "localization": {
+                "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["humerus_left"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_left"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_left"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_left"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右肱骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 931}]
+            },
+            "localization": {
+                "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["humerus_right"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_right"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_right"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_right"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左股骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 936}]
+            },
+            "localization": {
+                "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["femur_left"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_left"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_left"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_left"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右股骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 936}]
+            },
+            "localization": {
+                "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["femur_right"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_right"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_right"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_right"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左尺桡骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+            },
+            "localization": {
+                "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["ulna", "radius"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["ulna", "radius"],
+                        "bounds": {
+                            "upper": {"labels": ["ulna", "radius"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["ulna", "radius"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右尺桡骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+            },
+            "localization": {
+                "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["ulna", "radius"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["ulna", "radius"],
+                        "bounds": {
+                            "upper": {"labels": ["ulna", "radius"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["ulna", "radius"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左胫腓骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 948}]
+            },
+            "localization": {
+                "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["tibia", "fibula"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tibia", "fibula"],
+                        "bounds": {
+                            "upper": {"labels": ["tibia", "fibula"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tibia", "fibula"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右胫腓骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 948}]
+            },
+            "localization": {
+                "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["tibia", "fibula"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tibia", "fibula"],
+                        "bounds": {
+                            "upper": {"labels": ["tibia", "fibula"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tibia", "fibula"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
                         }
                     }
                 }

@@ -13,7 +13,7 @@ from .vrt import camera_settings, validate_vrt_resolution
 _PLANES = {"横状位", "冠状位", "矢状位"}
 _SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
 _REGION_TYPES = {"whole_range", "spine_range", "interspace"}
-_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee", "shoulder"}
+_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee", "shoulder", "long_bone", "paired_bone"}
 _FACE_EXTENSION_FIELDS = (
     "top_mm",
     "bottom_mm",
@@ -141,6 +141,8 @@ def _validate_part_config(
         _validate_pose(slice_part, localization.get("pose"), aliases)
     for region_name, region in regions.items():
         _validate_region(slice_part, region_name, region, aliases)
+    if "pose" in localization:
+        _validate_shaft_selection(slice_part, localization["pose"], regions, aliases)
     _validate_spine_cpr_config(
         slice_part,
         localization.get("spine_cpr"),
@@ -295,7 +297,7 @@ def _validate_pose(
         raise ValueError(f"{prefix} 必须是对象")
     method = pose.get("method")
     if not isinstance(method, str) or method not in _POSE_METHODS:
-        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee/shoulder")
+        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee/shoulder/long_bone/paired_bone")
     allowed_fields = {"method", "roles"} if method == "hip" else {"method", "labels"}
     allowed_fields.add("display_frame")
     if pose.get("display_frame", "source") not in ("source", "anatomical"):
@@ -335,6 +337,32 @@ def _validate_pose(
             raise ValueError(f"{prefix}.fit_excluded_labels 必须包含在 pose.labels 中")
         if not set(labels) - set(excluded):
             raise ValueError(f"{prefix}.fit_excluded_labels 不能排除全部回正标签")
+
+
+def _validate_shaft_selection(slice_part, pose, regions, aliases):
+    """回正和排层须使用相同目标骨，单骨协议另核对模型标签侧别。"""
+    from src.models.enums import LONG_BONE_LABELS, PAIRED_BONE_LABELS
+
+    if slice_part in LONG_BONE_LABELS:
+        expected = {LONG_BONE_LABELS[slice_part]}
+        method = "long_bone"
+    elif slice_part in PAIRED_BONE_LABELS:
+        expected = set(PAIRED_BONE_LABELS[slice_part])
+        method = "paired_bone"
+    elif pose["method"] in ("long_bone", "paired_bone"):
+        raise ValueError(f"{slice_part} 不支持长骨选侧")
+    else:
+        return
+    if pose["method"] != method or pose.get("display_frame") != "anatomical":
+        raise ValueError(f"{slice_part} 需要 {method} 和 anatomical 显示坐标")
+    groups = [pose["labels"]]
+    for region in regions.values():
+        if region["type"] != "whole_range":
+            raise ValueError(f"{slice_part} 只支持整段长骨区域")
+        groups.append(region["target_labels"])
+        groups.extend(boundary["labels"] for boundary in region["bounds"].values())
+    if any(set(_validate_alias_list(names, aliases, slice_part)) != expected for names in groups):
+        raise ValueError(f"{slice_part} 回正和区域必须仅使用同侧目标骨 {sorted(expected)}")
 
 
 def _validate_boundary(

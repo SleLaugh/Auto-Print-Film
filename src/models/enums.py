@@ -18,6 +18,14 @@ class SlicePartEnum(Enum):
     左肩关节不带肱骨 = "左肩关节不带肱骨"
     右肩关节带肱骨 = "右肩关节带肱骨"
     右肩关节不带肱骨 = "右肩关节不带肱骨"
+    左肱骨 = "左肱骨"
+    右肱骨 = "右肱骨"
+    左股骨 = "左股骨"
+    右股骨 = "右股骨"
+    左尺桡骨 = "左尺桡骨"
+    右尺桡骨 = "右尺桡骨"
+    左胫腓骨 = "左胫腓骨"
+    右胫腓骨 = "右胫腓骨"
     左膝关节 = "左膝关节"
     右膝关节 = "右膝关节"
     肺部 = "肺部"
@@ -35,7 +43,19 @@ SHOULDER_SLICE_PARTS = frozenset({
     SlicePartEnum.右肩关节带肱骨.value,
     SlicePartEnum.右肩关节不带肱骨.value,
 })
-LIMB_SLICE_PARTS = SHOULDER_SLICE_PARTS | {SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value}
+# 单骨协议固定解剖名称和侧别，实际标签编号由各自模型的 dataset.json 提供。
+LONG_BONE_LABELS = {
+    SlicePartEnum.左肱骨.value: "humerus_left", SlicePartEnum.右肱骨.value: "humerus_right",
+    SlicePartEnum.左股骨.value: "femur_left", SlicePartEnum.右股骨.value: "femur_right",
+}
+LONG_BONE_SLICE_PARTS = frozenset(LONG_BONE_LABELS)
+# 两骨协议采用同一组无侧别标签，不能把模型 ID 或标签编号当成左右侧。
+PAIRED_BONE_LABELS = {
+    SlicePartEnum.左尺桡骨.value: ("ulna", "radius"), SlicePartEnum.右尺桡骨.value: ("ulna", "radius"),
+    SlicePartEnum.左胫腓骨.value: ("tibia", "fibula"), SlicePartEnum.右胫腓骨.value: ("tibia", "fibula"),
+}
+SHAFT_SLICE_PARTS = LONG_BONE_SLICE_PARTS | frozenset(PAIRED_BONE_LABELS)
+LIMB_SLICE_PARTS = SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS | {SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value}
 
 
 class StudyTypeEnum(Enum):

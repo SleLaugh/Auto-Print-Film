@@ -103,7 +103,10 @@ class AnatomicalDisplayFrame:
 
     def derivation(self):
         note = ""
-        if self.orientation_method in {"shoulder_scapular_body_fallback", "shoulder_patient_axes_fallback"}:
+        if self.orientation_method in {
+            "shoulder_scapular_body_fallback", "shoulder_patient_axes_fallback", "long_bone_shaft_patient_posterior",
+            "paired_bone_shaft",
+        }:
             note = f"Approximate orientation: {self.orientation_method}. "
         if self.axial_fallback:
             note += "Axial MPR uses display superior axis. "

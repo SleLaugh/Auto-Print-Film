@@ -9,6 +9,8 @@ import SimpleITK as sitk
 from src.anatomy.brain import estimate_brain_frame_with_diagnostics
 from src.anatomy.hip import estimate_hip_frame_with_diagnostics
 from src.anatomy.knee_preparation import estimate_knee_frame
+from src.anatomy.long_bone_frame import estimate_long_bone_frame
+from src.anatomy.paired_bone_frame import estimate_paired_bone_frame
 from src.anatomy.lung import estimate_lung_frame_with_diagnostics
 from src.anatomy.shoulder import estimate_shoulder_frame
 from src.anatomy.spine import estimate_spine_frame_with_diagnostics
@@ -28,6 +30,8 @@ class PoseInputs:
     include_axial_frame: bool = False
     lung_pose_support_mask: np.ndarray | None = None
     lung_pose_support_labels: tuple[str, ...] = ()
+    slice_part: str = ""
+    proximal_reference: dict[str, Any] | None = None
 
 
 PoseEstimator = Callable[[PoseInputs], tuple[AnatomicalGeometryResult, dict[str, Any]]]
@@ -39,6 +43,17 @@ def _brain(inputs: PoseInputs):
 
 def _knee(inputs: PoseInputs):
     return estimate_knee_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx)
+
+
+def _long_bone(inputs: PoseInputs):
+    return estimate_long_bone_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx)
+
+
+def _paired_bone(inputs: PoseInputs):
+    return estimate_paired_bone_frame(
+        inputs.target_mask, inputs.image, inputs.label_indices_zyx, inputs.slice_part,
+        proximal_reference=inputs.proximal_reference,
+    )
 
 
 def _shoulder(inputs: PoseInputs):
@@ -95,6 +110,7 @@ def _spine(inputs: PoseInputs):
 
 
 POSE_ESTIMATORS: dict[str, PoseEstimator] = {
+    "long_bone": _long_bone, "paired_bone": _paired_bone,
     "shoulder": _shoulder, "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
 }
 

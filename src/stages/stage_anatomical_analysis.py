@@ -308,17 +308,22 @@ class AnatomicalAnalysisStage(LocalizationOperations):
                 label_pose_annotations=pose_annotations,
                 label_indices_zyx=(
                     {name: label_regions[name].indices_zyx for name in pose_labels}
-                    if pose_method in {"spine", "knee", "shoulder"} else None
+                    if pose_method in {"spine", "knee", "shoulder", "long_bone", "paired_bone"} else None
                 ),
                 shoulder_axial_mpr=pose_method == "shoulder" and any(
                     cfg.plane.value == "横状位" and cfg.slice_type.value == "MPR"
                     for cfg in context.request.plane_configs
                 ),
                 pose_method=pose_method,
+                proximal_reference=correction_result.get("shaft_selection", {}).get("proximal_reference"),
                 pose_roles=pose_roles,
                 lung_pose_support_mask=lung_pose_support_mask,
                 lung_pose_support_labels=lung_pose_support_labels,
             )
+        if pose_method in {"long_bone", "paired_bone"}:
+            anatomical_diagnostics.update(correction_result.get("shaft_selection", {}))
+            if anatomical_diagnostics.get("side_source") == "request_only":
+                anatomical_geometry.global_frame.warnings.append("单侧两骨标签无侧别，按请求侧出片，需核对输入侧别")
         if (pose_method == "shoulder" and "axial_mpr" in anatomical_geometry.local_frames
                 and resolve_localizer_plane(localization_result, "MPR", PlaneTypeEnum.横状位) == "冠状位"):
             side = anatomical_diagnostics["side"]

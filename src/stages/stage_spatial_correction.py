@@ -8,6 +8,8 @@ import numpy as np
 
 from src.anatomy.knee import select_knee
 from src.anatomy.knee_preparation import clean_knee_ct
+from src.anatomy.long_bone import prepare_long_bone
+from src.anatomy.paired_bone import prepare_paired_bone
 from src.anatomy.shoulder import prepare_shoulder_mpr, shoulder_vrt_image
 from src.anatomy.spine_pose import SpineLabelSymmetryCache
 from src.config import localization_for
@@ -214,7 +216,7 @@ class SpatialCorrectionStage(LocalizationOperations):
             if sequence_diagnostic is not None:
                 details["status"] = sequence_diagnostic.get("status")
         working_raw_path = raw_path
-        shoulder_vrt_path = None
+        selected_vrt_path = None
         if resolved_pose_config["method"] == "shoulder":
             directory = Path(request.output_dir) / "nifti"
             directory.mkdir(parents=True, exist_ok=True)
@@ -222,16 +224,41 @@ class SpatialCorrectionStage(LocalizationOperations):
             part = request.slice_part.value
             requested_types = {config.slice_type.value for config in request.plane_configs}
             if "VRT" in requested_types:
-                shoulder_vrt_path = str(directory / "raw_shoulder_vrt.nii.gz")
+                selected_vrt_path = str(directory / "raw_shoulder_vrt.nii.gz")
                 visible = localization_for(self._slice_part_config, part)["vrt_visible_labels"]
                 names = self._resolve_alias_list(visible, label_map)
-                sitk.WriteImage(shoulder_vrt_image(raw, image, label_map, part, names), shoulder_vrt_path)
+                sitk.WriteImage(shoulder_vrt_image(raw, image, label_map, part, names), selected_vrt_path)
             if requested_types == {"VRT"}:
-                working_raw_path = shoulder_vrt_path
+                working_raw_path = selected_vrt_path
             else:
                 working_raw_path = str(directory / "raw_shoulder_cleaned.nii.gz")
                 sitk.WriteImage(prepare_shoulder_mpr(raw, image, label_map, part), working_raw_path)
             del raw
+        shaft_diagnostics = {}
+        pose_method = resolved_pose_config["method"]
+        if pose_method in {"long_bone", "paired_bone"}:
+            # 缓存的双侧分割保持不变。任务内只向后传递所选骨；软组织与 VRT 分开写盘。
+            with resource_operation("spatial_correction", f"prepare_{pose_method}"):
+                directory = Path(request.output_dir) / "nifti"
+                directory.mkdir(parents=True, exist_ok=True)
+                kinds = {config.slice_type.value for config in request.plane_configs}
+                prepare = prepare_paired_bone if pose_method == "paired_bone" else prepare_long_bone
+                image, mpr, vrt = prepare(
+                    sitk.ReadImage(str(raw_path)), image, label_map, request.slice_part.value,
+                    need_mpr="MPR" in kinds, need_vrt="VRT" in kinds,
+                    diagnostics=shaft_diagnostics,
+                )
+                seg_array = sitk.GetArrayFromImage(image)
+                working_seg_path = str(directory / f"seg_{pose_method}_selected.nii.gz")
+                sitk.WriteImage(image, working_seg_path)
+                if vrt is not None:
+                    selected_vrt_path = str(directory / f"raw_{pose_method}_vrt.nii.gz")
+                    sitk.WriteImage(vrt, selected_vrt_path)
+                    working_raw_path = selected_vrt_path
+                if mpr is not None:
+                    working_raw_path = str(directory / f"raw_{pose_method}_cleaned.nii.gz")
+                    sitk.WriteImage(mpr, working_raw_path)
+                del mpr, vrt
         knee_cleaning = None
         if resolved_pose_config["method"] == "knee":
             with resource_operation("spatial_correction", "prepare_selected_knee"):
@@ -410,8 +437,10 @@ class SpatialCorrectionStage(LocalizationOperations):
             "is_skewed": correction_result["correction_applied"],
             "skew_params": correction_result["correction_params"],
         }
-        if shoulder_vrt_path is not None:
-            payload["vrt_for_reconstruction_path"] = shoulder_vrt_path
+        if shaft_diagnostics:
+            payload["shaft_selection"] = shaft_diagnostics
+        if selected_vrt_path is not None:
+            payload["vrt_for_reconstruction_path"] = selected_vrt_path
         if knee_cleaning is not None:
             payload["knee_cleaning"] = knee_cleaning
         if sequence_diagnostic is not None:

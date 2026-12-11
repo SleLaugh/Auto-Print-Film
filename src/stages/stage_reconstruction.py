@@ -25,7 +25,7 @@ from src.core.base_stage import BaseStage
 from src.core.context import ProcessingContext
 from src.core.resources import resource_operation
 from src.models import ReconstructionStageResult, WindowPreset
-from src.models.enums import SHOULDER_SLICE_PARTS
+from src.models.enums import SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
 from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
@@ -157,7 +157,7 @@ class ReconstructionStage(BaseStage):
             raise ValueError("前置阶段 'planning' 结果不存在")
         
         # 第三阶段明确选定后续使用的 raw 图像，第四阶段把稳定路径转交给重建。
-        # 此路径用于切片重建，肩部骨骼 VRT 另取按本次部位选骨的工作 CT。
+        # 此路径用于切片重建，肩部及长骨 VRT 另取按本次部位选骨的工作 CT。
         # corrected_raw_path 是调试 JSON 中保留的同义摘要字段。
         image_path = (
             loc_result.get('raw_for_reconstruction_path')
@@ -256,10 +256,11 @@ class ReconstructionStage(BaseStage):
         vrt_image = image
         vrt_path = image_path
         if len(slice_plans) < len(plans):
-            if request.slice_part.value in SHOULDER_SLICE_PARTS:
+            if request.slice_part.value in (SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS):
                 vrt_path = loc_result.get("vrt_for_reconstruction_path")
                 if not vrt_path:
-                    raise ValueError("肩关节 VRT 缺少按本次部位选骨的工作 CT")
+                    part = "肩关节" if request.slice_part.value in SHOULDER_SLICE_PARTS else request.slice_part.value
+                    raise ValueError(f"{part} VRT 缺少按本次部位选骨的工作 CT")
                 if vrt_path != image_path:
                     vrt_image = sitk.ReadImage(vrt_path)
             names = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(str(request.dicom_dir))

@@ -17,7 +17,7 @@ from src.models import (
     Point3D,
     SlicePlan,
 )
-from src.models.enums import PlaneTypeEnum, SHOULDER_SLICE_PARTS, SliceType
+from src.models.enums import PlaneTypeEnum, SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS, SliceType
 from src.anatomy.orientation import patient_reference_axes
 from src.planning.geometry import (
     build_plane_stack_slices,
@@ -338,8 +338,8 @@ def _apply_localizer_preferences(
     识别髋骨或其他具体部位。
     """
 
-    if (slice_part != "髋骨" or geometry is None
-            or (plan.region_geometry or {}).get("constrained")):
+    if (geometry is None or (plan.region_geometry or {}).get("constrained")
+            or (slice_part != "髋骨" and slice_part not in SHAFT_SLICE_PARTS)):
         return plan
     plan.localizer_reference = geometry.global_frame.origin
     return plan

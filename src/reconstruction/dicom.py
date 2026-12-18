@@ -105,7 +105,7 @@ class AnatomicalDisplayFrame:
         note = ""
         if self.orientation_method in {
             "shoulder_scapular_body_fallback", "shoulder_patient_axes_fallback", "long_bone_shaft_patient_posterior",
-            "paired_bone_shaft",
+            "paired_bone_shaft", "hand_foot_frame", "limb_group_frame",
         }:
             note = f"Approximate orientation: {self.orientation_method}. "
         if self.axial_fallback:

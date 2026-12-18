@@ -164,19 +164,43 @@ def _image(values, reference):
     return result
 
 
-def _split_ct(raw, selected, other, matrix, divider, is_left):
+def _split_ct(raw, selected, other, matrix, divider, is_left, *, own=None):
     """先将连通的双侧组织按层分开。对截断层显式保护本侧骨并排除对侧骨。"""
     axis, boundary = divider
     source = sitk.GetArrayViewFromImage(raw)
     data = source.astype(np.result_type(source.dtype, np.int16), copy=True)
     planes = np.moveaxis(data, axis, 0)
     protected = np.moveaxis(selected, axis, 0)
+    if own is not None:
+        # 关节截取前的双侧骨段均可用作体表种子。原长骨调用沿用后续独立清理策略。
+        seeds = np.zeros(selected.shape, np.uint8)
+        seeds[tuple(own.T)] = 1
+        seeds[tuple(other.T)] = 2
+        seeds = np.moveaxis(seeds, axis, 0)
+        levels = [np.unique(points[:, axis]) for points in (own, other)]
+        step = np.linalg.norm(matrix[:, axis])
     row, col = np.ogrid[: planes.shape[1], : planes.shape[2]]
     dr, dc = np.delete(matrix[0], axis)
     in_plane = row * dr + col * dc
     for level, plane in enumerate(planes):
         x = in_plane + level * matrix[0, axis]
         exclude = on_patient_left(x, boundary[level]) != is_left
+        if own is not None:
+            # 仅有一侧种子的独立体表归整侧。两侧接触或无种子时沿用物理中线。
+            seed = seeds[level]
+            components, count = ndimage.label((plane > -350) | (seed > 0), structure=np.ones((3, 3), bool))
+            owners = np.zeros(count + 1, np.uint8)
+            # 骨间隙层投影最近的骨段，最远 12 mm。两端等距时同时参考，不依赖层序。
+            for tag, occupied in enumerate(levels, 1):
+                distances = np.abs(occupied - level)
+                nearest = distances.min()
+                if nearest * step <= 12.0:
+                    for z in occupied[distances == nearest]:
+                        owners[components[seeds[z] == tag]] |= tag
+            owners[0] = 0
+            assignment = owners[components]
+            exclude[assignment == 1] = False
+            exclude[assignment == 2] = True
         plane[exclude & (protected[level] == 0)] = -1000
     data[tuple(other.T)] = -1000
     return _image(data, raw)

@@ -5,8 +5,10 @@
 
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from itertools import product
+from itertools import permutations, product
 from typing import Any, Dict, List, Optional
+
+import numpy as np
 
 from src.models import (
     AnatomicalBounds,
@@ -17,7 +19,9 @@ from src.models import (
     Point3D,
     SlicePlan,
 )
-from src.models.enums import PlaneTypeEnum, SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS, SliceType
+from src.models.enums import (
+    HAND_FOOT_LABELS, PlaneTypeEnum, SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS, SlicePartEnum, SliceType,
+)
 from src.anatomy.orientation import patient_reference_axes
 from src.planning.geometry import (
     build_plane_stack_slices,
@@ -404,14 +408,16 @@ def _build_whole_range_plan_from_anatomical_frame(
     plane = plane_config.plane
     # 起止点始终穿过目标的解剖中心，仅在当前状位的法向轴上取两端边界。
     if plane == PlaneTypeEnum.横状位:
-        # 横状位按患者解剖方向从上向下输出。第五阶段已经把 SI 轴符号统一到
-        # DICOM 的 superior 方向，因此起点必须使用最大投影，终点使用最小投影。
+        # 默认由局部正纵轴端向负端排层。足的局部正向朝跟，横切要从趾端开始。
         target_start = _physical_point_from_projections(
             anatomical_frame, lr_center, ap_center, bounds.superior_inferior.maximum
         )
         target_end = _physical_point_from_projections(
             anatomical_frame, lr_center, ap_center, bounds.superior_inferior.minimum
         )
+        if plane_config.slice_type is SliceType.MPR and request.slice_part in (SlicePartEnum.左足, SlicePartEnum.右足):
+            # 只换实际采样路径的两端，保留足背朝上、原有左右手性和独立 VRT 相机。
+            target_start, target_end = target_end, target_start
         target_extent = ExtentMM(
             bounds.left_right.maximum - bounds.left_right.minimum,
             bounds.anterior_posterior.maximum - bounds.anterior_posterior.minimum,
@@ -508,6 +514,23 @@ def _build_whole_range_plan_from_anatomical_frame(
         col_dir=straight_frame.col_dir,
         slice_image_count=sampling.slice_image_count,
     )
+    image_info = localization_result["image"]
+    if (request.slice_part.value in HAND_FOOT_LABELS and plane is PlaneTypeEnum.横状位
+            and plane_config.slice_type is SliceType.MPR):
+        # 沿实际切面的左右、上下各走 1 mm，投影到源图的连续体素索引。
+        # 索引步长的倒数就是该方向的毫米间距；源轴置换或翻转均不改变它。
+        screen_axes = np.array([[v.x, v.y, v.z] for v in (straight_frame.row_dir, straight_frame.col_dir)])
+        source_spacing = image_info["spacing_xyz"]
+        index_steps = (screen_axes @ image_direction_matrix(image_info)) / source_spacing
+        directional_spacing = 1.0 / np.linalg.norm(index_steps, axis=1)
+        # 斜摆手足的切面可能跨越粗层轴。以两条细轴中的较大间距限制输出
+        # 像素大小，保留原 CT 的面内取样密度，最终厚层直接从源体素插值。
+        dx, dy = np.minimum(directional_spacing, sorted(source_spacing)[1])
+        output_spacing = Point3D(float(dx), float(dy), 0.0)
+    else:
+        output_spacing = _default_output_spacing_for_anatomical_plane(
+            plane, image_info, keep_source_axes=request.slice_part.value in SHAFT_SLICE_PARTS,
+        )
     plan = SlicePlan(
         plan_id=(
             f"{request.slice_part.value}_{plane_config.slice_type.value}_{plane.value}"
@@ -522,10 +545,7 @@ def _build_whole_range_plan_from_anatomical_frame(
         path_points=path_points,
         slices=slices,
         extent_mm=extent,
-        output_spacing_mm=_default_output_spacing_for_anatomical_plane(
-            plane,
-            localization_result["image"],
-        ),
+        output_spacing_mm=output_spacing,
         slice_thickness=sampling.slice_thickness,
         slice_spacing=sampling.slice_spacing,
         window_presets=list(plane_config.window_presets),
@@ -653,17 +673,37 @@ def _fallback_anatomical_frame_from_bbox(
 def _default_output_spacing_for_anatomical_plane(
     plane: PlaneTypeEnum,
     image_info: Dict[str, Any],
+    *,
+    keep_source_axes: bool = False,
 ) -> Point3D:
     """斜切仍沿用对应标准状位的原始行列像素间距。"""
 
     spacing = image_info["spacing_xyz"]
+    # 四个已验收长骨协议沿用原存储面内间距，维持正式片既有的采样密度。
+    patient_axes = (0, 1, 2)
+    if not keep_source_axes:
+        direction = image_direction_matrix(image_info)
+        # 将三条源轴一一对应到最接近的患者 LR/AP/SI 轴，保留实际采样间距。
+        # 恰好等角时按物理间距取舍，使存储顺序和轴符号均不影响结果。
+        patient_axes = max(
+            permutations(range(3)),
+            key=lambda order: (
+                sum(abs(direction[axis][source]) for axis, source in enumerate(order)),
+                tuple(-spacing[source] for source in order),
+            ),
+        )
     if plane == PlaneTypeEnum.横状位:
         row_axis, col_axis = 0, 1
     elif plane == PlaneTypeEnum.矢状位:
         row_axis, col_axis = 1, 2
     else:
         row_axis, col_axis = 0, 2
-    return Point3D(float(spacing[row_axis]), float(spacing[col_axis]), 0.0)
+    dx, dy = (float(spacing[patient_axes[i]]) for i in (row_axis, col_axis))
+    if plane == PlaneTypeEnum.横状位:
+        # 冠状或矢状采集也要保留普通横切的细网格，避免把唯一的粗层距用作显示像素。
+        in_plane_limit = sorted(spacing)[1]
+        dx, dy = min(dx, in_plane_limit), min(dy, in_plane_limit)
+    return Point3D(dx, dy, 0.0)
 
 
 def build_axial_whole_range_plan_from_bbox(

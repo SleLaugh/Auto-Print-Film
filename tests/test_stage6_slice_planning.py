@@ -2517,6 +2517,9 @@ class Stage6SlicePlanningTest(unittest.TestCase):
         self.assertEqual(set(whole_range_slice_parts), {
             "左肱骨", "右肱骨", "左股骨", "右股骨",
             "左尺桡骨", "右尺桡骨", "左胫腓骨", "右胫腓骨",
+            "左手", "右手", "左足", "右足",
+            "左腕关节", "右腕关节", "左踝关节", "右踝关节", "左肘关节", "右肘关节",
+            "左全手", "右全手", "左全腿", "右全腿",
             "左膝关节", "右膝关节",
             "左肩关节带肱骨", "左肩关节不带肱骨", "右肩关节带肱骨", "右肩关节不带肱骨",
             "颈椎", "胸椎", "腰椎", "胸腰椎", "全脊柱", "肺部", "颅脑", "髋骨", "上腹部", "下腹部", "全腹部",
@@ -4031,6 +4034,40 @@ class Stage6SlicePlanningTest(unittest.TestCase):
         self.assertEqual(len(result.plans), 1)
         self.assertEqual(result.plans[0].plane, "矢状位")
         self.assertEqual(result.warnings, [])
+
+    def test_previous_shaft_protocols_keep_source_in_plane_sampling(self):
+        from src.models.enums import SHAFT_SLICE_PARTS
+        from src.planning.whole_range import _fallback_anatomical_frame_from_bbox
+
+        data = self._lumbar_localization_result()
+        image = data["image"]
+        # 原始面内均为 0.7 mm，粗层轴朝患者前后。旧长骨横切仍保留面内间距。
+        image.update(spacing_xyz=[0.7, 0.7, 2.0], direction=[1, 0, 0, 0, 0, -1, 0, 1, 0])
+        frame = _fallback_anatomical_frame_from_bbox(data["correction_scope_bbox"], image)
+        data["anatomical_geometry"] = {"global_frame": frame.to_dict()}
+        plane = PlaneConfig(PlaneTypeEnum.横状位, 3.0, 3.0, ["骨窗"])
+        for part in sorted(SHAFT_SLICE_PARTS):
+            with self.subTest(part=part):
+                request = Request("/tmp/series", "/tmp/out", slice_part=SlicePartEnum(part), plane_configs=[plane])
+                plan = build_whole_range_plan_from_bbox(request, plane, data)
+                self.assertEqual((plan.output_spacing_mm.x, plan.output_spacing_mm.y), (0.7, 0.7))
+
+    def test_anatomical_plane_spacing_is_independent_of_storage_axes(self):
+        from itertools import permutations
+        from src.planning.whole_range import _default_output_spacing_for_anatomical_plane
+
+        pitches = np.array([0.6, 0.9, 3.0])
+        angle = np.deg2rad(12)
+        scan_axes = np.array([[np.cos(angle), 0, np.sin(angle)], [0, 1, 0],
+                              [-np.sin(angle), 0, np.cos(angle)]])
+        for order in permutations(range(3)):
+            axes = scan_axes[:, order] * [-1, 1, -1]
+            image = {"direction": axes.ravel().tolist(), "spacing_xyz": pitches[list(order)].tolist()}
+            for plane, expected in ((PlaneTypeEnum.横状位, (0.6, 0.9)),
+                                    (PlaneTypeEnum.冠状位, (0.6, 3.0)),
+                                    (PlaneTypeEnum.矢状位, (0.9, 3.0))):
+                result = _default_output_spacing_for_anatomical_plane(plane, image)
+                assert (result.x, result.y) == expected
 
     def test_whole_range_builder_builds_all_straight_planes(self):
         """通用整切构造器应按请求顺序生成横、矢、冠三种默认直线几何。"""
@@ -6641,3 +6678,14 @@ class Stage6SlicePlanningTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_limb_axial_grid_keeps_acquisition_detail_on_non_axial_scan():
+    from src.planning.whole_range import _default_output_spacing_for_anatomical_plane
+
+    # 真实双踝 28 和肘 38 分别按冠状、矢状方向采集，横切交付保留细面内网格。
+    for orientation, spacing in (("LIP", (0.685, 0.685, 1.395)), ("PIR", (0.457, 0.457, 1.005))):
+        info = {"direction": sitk.DICOMOrientImageFilter.GetDirectionCosinesFromOrientation(orientation),
+                "spacing_xyz": spacing}
+        step = _default_output_spacing_for_anatomical_plane(PlaneTypeEnum.横状位, info)
+        assert (step.x, step.y) == spacing[:2]

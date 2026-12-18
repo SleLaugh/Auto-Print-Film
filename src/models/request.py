@@ -125,6 +125,9 @@ class PlaneConfig:
     def __post_init__(self) -> None:
         """代码内直接构造配置时，也把三个采样参数的 0 规范化为未配置。"""
 
+        if self.slice_type == SliceType.VRT and self.render_mode is None:
+            # 当前唯一可执行的 VRT 方式作为省略 RenderMode 时的兼容默认值。
+            self.render_mode = VRTRenderMode.骨骼灰度
         if self.render_mode is not None:
             try:
                 self.render_mode = VRTRenderMode(self.render_mode)

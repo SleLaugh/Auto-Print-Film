@@ -3,6 +3,7 @@
 模型匹配与推理
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, Any, Mapping
 import json
@@ -114,6 +115,7 @@ class SegmentationStage(BaseStage):
                 key: nested_config[key] for key in inference_keys if key in nested_config
             }
         inference_config = load_app_config(defaults=inference_options, environ={}).nnunet
+        self._inference_config = inference_config
         self._disable_tta = inference_config.disable_tta
         self._step_size = inference_config.step_size
         self._num_processes_preprocessing = inference_config.num_processes_preprocessing
@@ -138,6 +140,14 @@ class SegmentationStage(BaseStage):
         self._nnunet_env_vars = {
             'nnUNet_results': resolve_application_path(default_config.get('nnUNet_results', '')),
         }
+
+    def effective_nnunet_config(self):
+        """手工构造八阶段时，缓存按分割阶段实际加载的模型与推理设置建立身份。"""
+        return replace(
+            self._inference_config, configuration=self._configuration, fold=self._fold,
+            plans=self._plans, continue_mode=self._continue, predict_command=self._predict_command,
+            python_executable=self._predict_python, results=self._nnunet_env_vars["nnUNet_results"],
+        )
 
     def execute(self, context: ProcessingContext) -> ProcessingContext:
         """匹配请求对应的 nnUNet 模型，执行推理并登记标准化分割输出。"""

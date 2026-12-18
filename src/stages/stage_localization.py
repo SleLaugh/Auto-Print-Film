@@ -126,15 +126,7 @@ class LocalizationOperations(
             self._slice_part_config = injected_config
             return
 
-        config_paths = config_candidates("slice_part_config.json")
-
-        for config_path in config_paths:
-            if config_path.exists():
-                self._slice_part_config = load_slice_part_config(config_path)
-                DebugLog(f"[定位] 加载配置文件: {config_path}")
-                return
-
-        raise FileNotFoundError("未找到 slice_part_config.json")
+        self._slice_part_config = load_slice_part_config()
 
     def _load_nnunet_config(self):
         """
@@ -808,7 +800,9 @@ class LocalizationOperations(
                 'correction_applied': False,
                 'reason': 'correction_requested 为 false',
             }
-        if image is not None and pose_method in {"brain", "hip", "lung", "knee", "shoulder", "long_bone", "paired_bone"}:
+        if image is not None and pose_method in {
+            "brain", "hip", "lung", "knee", "shoulder", "long_bone", "paired_bone", "hand_foot", "limb_group",
+        }:
             # 三维姿态在第五阶段计算，重建时一次采样到最终方向。
             # 此处不再分配整块 PCA 点云或先做整卷 XY 插值。
             return {

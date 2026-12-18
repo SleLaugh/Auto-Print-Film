@@ -21,13 +21,26 @@ def test_vrt_round_trip_and_request_validation():
 
 @pytest.mark.parametrize("change", [
     {"SliceImageCount": n} for n in (0, -1, 1.5, True, None)
-] + [{"RenderMode": "unknown"}, {"RenderMode": None}, {"SliceThickness": 2}])
+] + [{"RenderMode": "unknown"}, {"SliceThickness": 2}])
 def test_invalid_vrt_request(change):
     try:
         plane = config(**change)
     except ValueError:
         return
     assert not Request("in", "out", plane_configs=[plane]).validate()[0]
+
+
+@pytest.mark.parametrize("include_null_render_mode", [False, True])
+def test_vrt_defaults_to_current_supported_render_mode(include_null_render_mode):
+    payload = {"Plane": "横状位", "SliceType": "VRT", "SliceImageCount": 4}
+    if include_null_render_mode:
+        payload["RenderMode"] = None
+
+    plane = PlaneConfig.from_dict(payload)
+
+    assert plane.render_mode.value == "骨骼灰度"
+    assert plane.to_dict()["RenderMode"] == "骨骼灰度"
+    assert Request("in", "out", plane_configs=[plane]).validate() == (True, None)
 
 
 def region():

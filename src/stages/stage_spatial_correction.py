@@ -8,6 +8,8 @@ import numpy as np
 
 from src.anatomy.knee import select_knee
 from src.anatomy.knee_preparation import clean_knee_ct
+from src.anatomy.hand_foot import prepare_hand_foot
+from src.anatomy.limb_group import prepare_limb_group
 from src.anatomy.long_bone import prepare_long_bone
 from src.anatomy.paired_bone import prepare_paired_bone
 from src.anatomy.shoulder import prepare_shoulder_mpr, shoulder_vrt_image
@@ -236,13 +238,18 @@ class SpatialCorrectionStage(LocalizationOperations):
             del raw
         shaft_diagnostics = {}
         pose_method = resolved_pose_config["method"]
-        if pose_method in {"long_bone", "paired_bone"}:
+        prepare = {
+            "hand_foot": prepare_hand_foot,
+            "long_bone": prepare_long_bone,
+            "paired_bone": prepare_paired_bone,
+            "limb_group": prepare_limb_group,
+        }.get(pose_method)
+        if prepare is not None:
             # 缓存的双侧分割保持不变。任务内只向后传递所选骨；软组织与 VRT 分开写盘。
             with resource_operation("spatial_correction", f"prepare_{pose_method}"):
                 directory = Path(request.output_dir) / "nifti"
                 directory.mkdir(parents=True, exist_ok=True)
                 kinds = {config.slice_type.value for config in request.plane_configs}
-                prepare = prepare_paired_bone if pose_method == "paired_bone" else prepare_long_bone
                 image, mpr, vrt = prepare(
                     sitk.ReadImage(str(raw_path)), image, label_map, request.slice_part.value,
                     need_mpr="MPR" in kinds, need_vrt="VRT" in kinds,

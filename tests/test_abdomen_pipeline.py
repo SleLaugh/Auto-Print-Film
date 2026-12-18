@@ -235,13 +235,14 @@ def test_abdomen_table_cleanup_only_changes_formal_sampling(tmp_path, monkeypatc
         stage.execute(context)
     calls = []
 
-    def sampling_copy(image, segmentation):
+    def sampling_copy(image, segmentation, *, spine):
+        assert not spine
         calls.append(image)
         replacement = sitk.Image(image.GetSize(), sitk.sitkInt16)
         replacement.CopyInformation(image)
         return replacement - 1024
 
-    monkeypatch.setattr("src.stages.stage_reconstruction.abdomen_sampling_image", sampling_copy, raising=False)
+    monkeypatch.setattr("src.stages.stage_reconstruction.table_sampling_image", sampling_copy)
     ReconstructionStage({"parallel": False}).execute(context)
     assert len(calls) == 1
     for output in context.get_result("reconstruction")["outputs"]:

@@ -6,13 +6,15 @@ Pipeline 只负责框架职责：预检、阶段顺序、状态转换、错误�
 """
 
 from contextlib import ExitStack
+from copy import copy, deepcopy
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 import shutil
 import time
 from typing import Any, Callable, List, Optional
 
-from src.config import AppConfig, load_app_config
+from src.config import AppConfig, load_app_config, load_slice_part_config
 from src.capacity import capacity_enabled, capacity_session, record_capacity_details
 from src.utils import DebugLog, ErrorLog, RunLog
 
@@ -71,6 +73,8 @@ class Pipeline:
         """
         self.config = config or load_app_config()
         """本次 Pipeline 使用的唯一生效配置。"""
+        if not stages and not self.config.slice_part_config:
+            self.config = replace(self.config, slice_part_config=load_slice_part_config())
         self.stages = stages or self._default_stages(self.config)
         """按执行顺序排列的阶段实例。"""
         self.preflight = preflight or PreflightValidator()
@@ -86,6 +90,11 @@ class Pipeline:
         nnUNet 配置由统一 AppConfig 注入分割以及校正/定位/解剖分析三个
         共享定位配置的阶段，避免运行期间读到不同的模型路径。
         """
+        return [cls(options) for cls, options in Pipeline._standard_stage_specs(config)]
+
+    @staticmethod
+    def _standard_stage_specs(config: AppConfig) -> list[tuple[type[BaseStage], dict]]:
+        """正式主链的阶段类型与构造参数，显式注入同一条主链时也可核验缓存。"""
         from src.stages import (
             AnatomicalAnalysisStage,
             LocalizationStage,
@@ -122,15 +131,45 @@ class Pipeline:
             "slice_part_config": config.slice_part_config,
         }
         return [
-            PreprocessingStage(),
-            SegmentationStage(nnunet_config),
-            SpatialCorrectionStage(nnunet_config),
-            LocalizationStage(nnunet_config),
-            AnatomicalAnalysisStage(nnunet_config),
-            PlanningStage(),
-            ReconstructionStage({"nnUNet_python": config.nnunet.python_executable}),
-            ReportingStage(),
+            (PreprocessingStage, {}),
+            (SegmentationStage, nnunet_config),
+            (SpatialCorrectionStage, nnunet_config),
+            (LocalizationStage, nnunet_config),
+            (AnatomicalAnalysisStage, nnunet_config),
+            (PlanningStage, {}),
+            (ReconstructionStage, {
+                "nnUNet_python": config.nnunet.python_executable,
+                "slice_part_config": config.slice_part_config,
+            }),
+            (ReportingStage, {}),
         ]
+
+    def _job_inputs(self) -> tuple[AppConfig, list[BaseStage], bool]:
+        """为本次任务固定生效参数，保留调用方在 run 开始前对部位规则的修改。"""
+        config = deepcopy(self.config)
+        stages = list(self.stages)
+        if tuple(stage.name for stage in stages) != tuple(_STAGE_LOG_LABELS):
+            return config, stages, False
+        specs = self._standard_stage_specs(self.config)
+        if not all(type(stage) is cls for stage, (cls, _) in zip(stages, specs)):
+            return config, stages, False
+        if all(not stage.config for stage in stages):
+            # 逐个无参构造的阶段从文件读取 nnUNet 参数，缓存也要按实际推理环境匹配。
+            config = replace(config, nnunet=stages[1].effective_nnunet_config())
+        elif any(stage.config != options for stage, (_, options) in zip(stages, specs)):
+            # 调用方替换过阶段参数，标准缓存键无法描述这条链，保留原阶段执行。
+            return config, stages, False
+        if not config.slice_part_config:
+            config = replace(config, slice_part_config=load_slice_part_config())
+        for index, (stage, (_, options)) in enumerate(zip(stages, specs)):
+            if "slice_part_config" in options:
+                # 复制消费部位规则的阶段，避免并行任务改写同一实例。
+                stage = copy(stage)
+                stage.config = {**stage.config, "slice_part_config": config.slice_part_config}
+                if hasattr(stage, "_slice_part_config"):
+                    stage._slice_part_config = config.slice_part_config
+                stages[index] = stage
+        return config, stages, True
 
     def run(self, request: Any) -> Response:
         """执行任务，并确保任一可捕获异常都有失败报告。"""
@@ -155,47 +194,48 @@ class Pipeline:
         按保留策略清理中间产物、写最终 manifest。任一必需阶段失败后执行 fail-fast，
         后续阶段统一标记 skipped。
         """
-        RunLog(f"Pipeline 开始执行，共 {len(self.stages)} 个阶段")
-        if self.config.pipeline.run_preflight:
-            self.preflight.validate(request, self.config)
+        config, stages, standard_stages = self._job_inputs()
+        RunLog(f"Pipeline 开始执行，共 {len(stages)} 个阶段")
+        if config.pipeline.run_preflight:
+            self.preflight.validate(request, config)
 
         artifacts = self.artifact_manager_factory(
             request.output_dir,
             keep_intermediate_on_success=(
-                self.config.pipeline.keep_intermediate_on_success
+                config.pipeline.keep_intermediate_on_success
                 # 调试文件开启时，metadata、NIfTI 和 segmentation 都是排查所需
                 # 现场，成功任务也不能按普通生产策略清理。
-                or self.config.logging.debug_file_enabled
+                or config.logging.debug_file_enabled
             ),
             keep_intermediate_on_failure=(
-                self.config.pipeline.keep_intermediate_on_failure
+                config.pipeline.keep_intermediate_on_failure
             ),
         )
         artifacts.prepare()
 
         context = ProcessingContext(
             request,
-            stage_names=[stage.name for stage in self.stages],
+            stage_names=[stage.name for stage in stages],
         )
-        context.effective_config_summary = self.config.summary()
+        context.effective_config_summary = config.summary()
         context.job_status = JobStatus.RUNNING
         context.started_at = self._now()
         from .series_reuse import series_reuse_requested
-        context.metadata["series_reuse_requested"] = series_reuse_requested(request, self.config)
+        context.metadata["series_reuse_requested"] = series_reuse_requested(request, config)
         pipeline_start = time.monotonic()
         self._write_manifest(context, artifacts)
 
         with ExitStack() as reuse_cleanup:
-            for index, stage in enumerate(self.stages):
+            for index, stage in enumerate(stages):
                 record = context.stage_records[stage.name]
                 stage_label = _STAGE_LOG_LABELS.get(stage.name, "自定义阶段")
                 try:
                     record.start()
                     RunLog(
-                        f"[Pipeline] 阶段 {index + 1}/{len(self.stages)} 开始: "
+                        f"[Pipeline] 阶段 {index + 1}/{len(stages)} 开始: "
                         f"{stage.name}（{stage_label}）"
                     )
-                    if self.config.logging.debug_log_file_enabled:
+                    if config.logging.debug_log_file_enabled:
                         DebugLog(f"[资源] stage={stage.name} phase=start {resource_usage_summary()}")
                     context.set_current_stage(stage.name)
                     self._write_manifest(context, artifacts)
@@ -204,27 +244,27 @@ class Pipeline:
                         context = reuse.restore_stage(context, stage.name)
                     else:
                         context = stage.execute(context)
-                    if stage.name == "preprocessing":
+                    if stage.name == "preprocessing" and standard_stages:
                         from .series_reuse import start_series_reuse
-                        reuse = start_series_reuse(context, self.config, self.stages)
+                        reuse = start_series_reuse(context, config, stages)
                         if reuse is not None:
                             context.metadata["series_reuse_session"] = reuse
                             reuse_cleanup.callback(reuse.close)
                     typed_result = context.stage_results.get(stage.name)
                     record.succeed(getattr(typed_result, "schema_version", None))
                     RunLog(
-                        f"[Pipeline] 阶段 {index + 1}/{len(self.stages)} 完成: "
+                        f"[Pipeline] 阶段 {index + 1}/{len(stages)} 完成: "
                         f"{stage.name}（{stage_label}），"
                         f"耗时 {record.duration_seconds or 0.0:.3f}s"
                     )
-                    if self.config.logging.debug_log_file_enabled:
+                    if config.logging.debug_log_file_enabled:
                         DebugLog(f"[资源] stage={stage.name} phase=complete {resource_usage_summary()}")
                     self._write_manifest(context, artifacts)
                 except Exception as error:
-                    if self.config.logging.debug_log_file_enabled:
+                    if config.logging.debug_log_file_enabled:
                         DebugLog(f"[资源] stage={stage.name} phase=failed {resource_usage_summary()}")
                     ErrorLog(
-                        f"[Pipeline] 阶段 {index + 1}/{len(self.stages)} 执行失败\n"
+                        f"[Pipeline] 阶段 {index + 1}/{len(stages)} 执行失败\n"
                         f"阶段标识: {stage.name}\n"
                         f"阶段职责: {stage_label}\n"
                         f"错误原因: {error or type(error).__name__}",
@@ -232,7 +272,7 @@ class Pipeline:
                     )
                     context.add_error(stage.name, error)
                     record.fail(self._serialize_error(error, stage.name))
-                    for remaining in self.stages[index + 1:]:
+                    for remaining in stages[index + 1:]:
                         pending = context.stage_records[remaining.name]
                         if pending.status is StageStatus.PENDING:
                             pending.skip()

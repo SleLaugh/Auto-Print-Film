@@ -82,14 +82,17 @@ def test_valid_generation_reuses_sidecar_without_decoding(tmp_path, monkeypatch)
     source = _write(tmp_path)
     sidecar = tmp_path / "volume_identity.json"
     expected = get_volume_identity(source, sidecar)
-    before = sidecar.stat()
 
     def no_decode(*args, **kwargs):
         pytest.fail("unchanged generation must not decode the image again")
 
+    def no_rewrite(*args, **kwargs):
+        pytest.fail("a valid sidecar must not be rewritten")
+
+    # 文件系统可在合法读取时更新 atime。直接检查命中缓存后是否仍调用写入。
     monkeypatch.setattr(sitk, "ReadImage", no_decode)
+    monkeypatch.setattr(identity_module, "_write_sidecar", no_rewrite)
     assert get_volume_identity(source, sidecar) == expected
-    assert sidecar.stat() == before
 
 
 def test_replacing_source_invalidates_even_with_preserved_size_and_mtime(tmp_path):

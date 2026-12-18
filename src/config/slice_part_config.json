@@ -35,9 +35,16 @@
         "clavicula_right": "clavicula_right",
         "ulna": "ulna",
         "radius": "radius",
+        "elbow_bones": "elbow_bones",
         "patella": "patella",
         "tibia": "tibia",
         "fibula": "fibula",
+        "carpal": "carpal",
+        "metacarpal": "metacarpal",
+        "phalanges_hand": "phalanges_hand",
+        "tarsal": "tarsal",
+        "metatarsal": "metatarsal",
+        "phalanges_feet": "phalanges_feet",
         "brain": "brain",
         "hip_left": "hip_left",
         "hip_right": "hip_right",
@@ -436,6 +443,454 @@
                 }
             }
         },
+        "左手": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 943}]
+            },
+            "localization": {
+                "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["carpal", "metacarpal", "phalanges_hand"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["carpal", "metacarpal", "phalanges_hand"],
+                        "bounds": {
+                            "upper": {"labels": ["carpal", "metacarpal", "phalanges_hand"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["carpal", "metacarpal", "phalanges_hand"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右手": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 943}]
+            },
+            "localization": {
+                "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["carpal", "metacarpal", "phalanges_hand"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["carpal", "metacarpal", "phalanges_hand"],
+                        "bounds": {
+                            "upper": {"labels": ["carpal", "metacarpal", "phalanges_hand"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["carpal", "metacarpal", "phalanges_hand"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左足": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 955}]
+            },
+            "localization": {
+                "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["tarsal", "metatarsal", "phalanges_feet"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tarsal", "metatarsal", "phalanges_feet"],
+                        "bounds": {
+                            "upper": {"labels": ["tarsal", "metatarsal", "phalanges_feet"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tarsal", "metatarsal", "phalanges_feet"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右足": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 955}]
+            },
+            "localization": {
+                "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["tarsal", "metatarsal", "phalanges_feet"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tarsal", "metatarsal", "phalanges_feet"],
+                        "bounds": {
+                            "upper": {"labels": ["tarsal", "metatarsal", "phalanges_feet"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tarsal", "metatarsal", "phalanges_feet"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左腕关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 942}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["ulna", "radius", "carpal"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["ulna", "radius", "carpal"],
+                        "bounds": {
+                            "upper": {"labels": ["ulna", "radius", "carpal"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["ulna", "radius", "carpal"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右腕关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 942}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["ulna", "radius", "carpal"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["ulna", "radius", "carpal"],
+                        "bounds": {
+                            "upper": {"labels": ["ulna", "radius", "carpal"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["ulna", "radius", "carpal"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左踝关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 954}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["tibia", "fibula", "tarsal"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tibia", "fibula", "tarsal"],
+                        "bounds": {
+                            "upper": {"labels": ["tibia", "fibula", "tarsal"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tibia", "fibula", "tarsal"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右踝关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 954}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["tibia", "fibula", "tarsal"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["tibia", "fibula", "tarsal"],
+                        "bounds": {
+                            "upper": {"labels": ["tibia", "fibula", "tarsal"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["tibia", "fibula", "tarsal"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左肘关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 957}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["elbow_bones"],
+                        "bounds": {
+                            "upper": {"labels": ["elbow_bones"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["elbow_bones"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右肘关节": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 957}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["elbow_bones"],
+                        "bounds": {
+                            "upper": {"labels": ["elbow_bones"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["elbow_bones"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左全手": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右全手": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"],
+                        "bounds": {
+                            "upper": {"labels": ["humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "左全腿": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 956}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
+        "右全腿": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 956}]
+            },
+            "localization": {
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "vrt_center": "frame_origin",
+                        "target_labels": ["femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"],
+                        "bounds": {
+                            "upper": {"labels": ["femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "冠状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "矢状位": {"VRT": {"regions": ["default"], "first_view_from": "head", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"}},
+                "横状位": {
+                    "VRT": {"regions": ["default"], "first_view_from": "anterior", "rotation_direction": "right_hand", "localizer_entry": "from_positive_axis"},
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位"
+                    }
+                }
+            }
+        },
         "左膝关节": {
             "enabled": true,
             "model_rules": {
@@ -676,6 +1131,7 @@
         },
         "胸椎": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -758,6 +1214,7 @@
         },
         "腰椎": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -870,6 +1327,7 @@
         },
         "胸腰椎": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -952,6 +1410,7 @@
         },
         "全脊柱": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -1034,6 +1493,7 @@
         },
         "肺部": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -1112,6 +1572,7 @@
         },
         "髋骨": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -1178,6 +1639,7 @@
         },
         "上腹部": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -1248,6 +1710,7 @@
         },
         "下腹部": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {
@@ -1318,6 +1781,7 @@
         },
         "全腹部": {
             "enabled": true,
+            "remove_table": true,
             "model_rules": {
                 "CT": [
                     {

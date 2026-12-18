@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-from src.runtime import config_path
+from src.runtime import config_candidates, config_path
 
 from .settings import AppConfig, LoggingConfig, NnUNetConfig, PipelineConfig
 from .slice_parts import validate_slice_part_config
@@ -262,7 +262,14 @@ def _read_defaults(default_path: Optional[Path]) -> Dict[str, Any]:
     if logger_path.exists():
         with logger_path.open("r", encoding="utf-8") as file:
             data["logging"] = json.load(file)
-    slice_part_path = path.with_name("slice_part_config.json")
+    if default_path is None:
+        slice_candidates = config_candidates("slice_part_config.json")
+        slice_part_path = next(
+            (candidate for candidate in slice_candidates if candidate.exists()),
+            path.with_name("slice_part_config.json"),
+        )
+    else:
+        slice_part_path = path.with_name("slice_part_config.json")
     if slice_part_path.exists():
         with slice_part_path.open("r", encoding="utf-8") as file:
             data["slice_part_config"] = json.load(file)

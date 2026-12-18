@@ -1,6 +1,7 @@
 import unittest
 import json
 import tempfile
+import os
 from copy import deepcopy
 from pathlib import Path
 
@@ -32,6 +33,31 @@ class ConfigLoaderTest(unittest.TestCase):
         )
 
         self.assertEqual(config.nnunet.results, "/env/results")
+
+    def test_default_app_config_uses_working_directory_slice_part_override(self):
+        """命令行默认配置也必须读取源码工作目录的部位覆盖文件。"""
+
+        base_config = load_slice_part_config()
+        base_config["slice_parts"]["肺部"]["slice_rules"]["横状位"]["MPR"][
+            "face_extension_mm"
+        ]["top_mm"] = 30.0
+        original_cwd = os.getcwd()
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                os.chdir(temp_dir)
+                Path("config").mkdir()
+                Path("config/slice_part_config.json").write_text(
+                    json.dumps(base_config), encoding="utf-8",
+                )
+                config = load_app_config()
+        finally:
+            os.chdir(original_cwd)
+
+        self.assertEqual(
+            config.slice_part_config["slice_parts"]["肺部"]["slice_rules"]["横状位"]["MPR"]
+            ["face_extension_mm"]["top_mm"],
+            30.0,
+        )
 
     def test_explicit_empty_defaults_do_not_read_repository_files(self):
         """显式空默认配置必须保持为空，不得回退读取仓库文件。"""

@@ -7,8 +7,10 @@ import numpy as np
 import SimpleITK as sitk
 
 from src.anatomy.brain import estimate_brain_frame_with_diagnostics
+from src.anatomy.hand_foot_frame import estimate_hand_foot_frame
 from src.anatomy.hip import estimate_hip_frame_with_diagnostics
 from src.anatomy.knee_preparation import estimate_knee_frame
+from src.anatomy.limb_group_frame import estimate_limb_group_frame
 from src.anatomy.long_bone_frame import estimate_long_bone_frame
 from src.anatomy.paired_bone_frame import estimate_paired_bone_frame
 from src.anatomy.lung import estimate_lung_frame_with_diagnostics
@@ -43,6 +45,18 @@ def _brain(inputs: PoseInputs):
 
 def _knee(inputs: PoseInputs):
     return estimate_knee_frame(inputs.target_mask, inputs.image, inputs.label_indices_zyx)
+
+
+def _limb_group(inputs: PoseInputs):
+    return estimate_limb_group_frame(
+        inputs.target_mask, inputs.image, inputs.label_indices_zyx, inputs.slice_part,
+    )
+
+
+def _hand_foot(inputs: PoseInputs):
+    return estimate_hand_foot_frame(
+        inputs.target_mask, inputs.image, inputs.label_indices_zyx, inputs.slice_part,
+    )
 
 
 def _long_bone(inputs: PoseInputs):
@@ -110,7 +124,8 @@ def _spine(inputs: PoseInputs):
 
 
 POSE_ESTIMATORS: dict[str, PoseEstimator] = {
-    "long_bone": _long_bone, "paired_bone": _paired_bone,
+    "hand_foot": _hand_foot,
+    "long_bone": _long_bone, "paired_bone": _paired_bone, "limb_group": _limb_group,
     "shoulder": _shoulder, "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
 }
 

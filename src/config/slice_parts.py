@@ -6,14 +6,21 @@ import math
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Sequence, Tuple
 
-from src.runtime import config_path
+from src.runtime import config_candidates
 from .vrt import camera_settings, validate_vrt_resolution
 
+
+# 仅允许指定的躯干部位启用，脊柱另检查低对比度的连续床面。
+SPINE_TABLE_PARTS = frozenset({"胸椎", "腰椎", "胸腰椎", "全脊柱"})
+TABLE_REMOVAL_PARTS = SPINE_TABLE_PARTS | {"上腹部", "下腹部", "全腹部", "肺部", "髋骨"}
 
 _PLANES = {"横状位", "冠状位", "矢状位"}
 _SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
 _REGION_TYPES = {"whole_range", "spine_range", "interspace"}
-_POSE_METHODS = {"brain", "lung", "hip", "spine", "knee", "shoulder", "long_bone", "paired_bone"}
+_POSE_METHODS = {
+    "brain", "lung", "hip", "spine", "knee", "shoulder",
+    "long_bone", "paired_bone", "hand_foot", "limb_group",
+}
 _FACE_EXTENSION_FIELDS = (
     "top_mm",
     "bottom_mm",
@@ -25,9 +32,10 @@ _FACE_EXTENSION_FIELDS = (
 
 
 def default_slice_part_config_path() -> Path:
-    """返回仓库内统一切割部位配置的标准路径。"""
+    """源码优先读取工作目录中的覆盖文件，便携包仅使用程序旁的配置。"""
 
-    return config_path("slice_part_config.json")
+    candidates = config_candidates("slice_part_config.json")
+    return next((path for path in candidates if path.exists()), candidates[-1])
 
 
 def load_slice_part_config(path: Path | None = None) -> Dict[str, Any]:
@@ -107,9 +115,14 @@ def _validate_part_config(
         raise ValueError(f"切割部位配置必须是对象: {slice_part}")
     _reject_unknown_fields(
         part_config,
-        {"enabled", "model_rules", "localization", "slice_rules", "vrt_resolution"},
+        {"enabled", "remove_table", "model_rules", "localization", "slice_rules", "vrt_resolution"},
         slice_part,
     )
+    if "remove_table" in part_config:
+        if not isinstance(part_config["remove_table"], bool):
+            raise ValueError(f"{slice_part}.remove_table 必须是布尔值")
+        if part_config["remove_table"] and slice_part not in TABLE_REMOVAL_PARTS:
+            raise ValueError(f"{slice_part}.remove_table 当前部位不支持体素去床板")
     if "vrt_resolution" in part_config:
         validate_vrt_resolution(part_config["vrt_resolution"])
     if not isinstance(part_config.get("enabled"), bool):
@@ -142,7 +155,7 @@ def _validate_part_config(
     for region_name, region in regions.items():
         _validate_region(slice_part, region_name, region, aliases)
     if "pose" in localization:
-        _validate_shaft_selection(slice_part, localization["pose"], regions, aliases)
+        _validate_bone_selection(slice_part, localization["pose"], regions, aliases)
     _validate_spine_cpr_config(
         slice_part,
         localization.get("spine_cpr"),
@@ -297,7 +310,7 @@ def _validate_pose(
         raise ValueError(f"{prefix} 必须是对象")
     method = pose.get("method")
     if not isinstance(method, str) or method not in _POSE_METHODS:
-        raise ValueError(f"{prefix}.method 仅支持 brain/lung/hip/spine/knee/shoulder/long_bone/paired_bone")
+        raise ValueError(f"{prefix}.method 仅支持 {'/'.join(sorted(_POSE_METHODS))}")
     allowed_fields = {"method", "roles"} if method == "hip" else {"method", "labels"}
     allowed_fields.add("display_frame")
     if pose.get("display_frame", "source") not in ("source", "anatomical"):
@@ -339,9 +352,9 @@ def _validate_pose(
             raise ValueError(f"{prefix}.fit_excluded_labels 不能排除全部回正标签")
 
 
-def _validate_shaft_selection(slice_part, pose, regions, aliases):
-    """回正和排层须使用相同目标骨，单骨协议另核对模型标签侧别。"""
-    from src.models.enums import LONG_BONE_LABELS, PAIRED_BONE_LABELS
+def _validate_bone_selection(slice_part, pose, regions, aliases):
+    """回正和排层须使用相同目标骨，关节和整肢还须遵守模型标签顺序。"""
+    from src.models.enums import HAND_FOOT_LABELS, LIMB_GROUP_LABELS, LONG_BONE_LABELS, PAIRED_BONE_LABELS
 
     if slice_part in LONG_BONE_LABELS:
         expected = {LONG_BONE_LABELS[slice_part]}
@@ -349,20 +362,43 @@ def _validate_shaft_selection(slice_part, pose, regions, aliases):
     elif slice_part in PAIRED_BONE_LABELS:
         expected = set(PAIRED_BONE_LABELS[slice_part])
         method = "paired_bone"
+    elif slice_part in HAND_FOOT_LABELS:
+        expected = set(HAND_FOOT_LABELS[slice_part])
+        method = "hand_foot"
+    elif slice_part in LIMB_GROUP_LABELS:
+        expected = LIMB_GROUP_LABELS[slice_part]
+        method = "limb_group"
+    elif pose["method"] == "limb_group":
+        raise ValueError(f"{slice_part} 不支持 limb_group 选侧")
+    elif pose["method"] == "hand_foot":
+        raise ValueError(f"{slice_part} 不支持手足选侧")
     elif pose["method"] in ("long_bone", "paired_bone"):
         raise ValueError(f"{slice_part} 不支持长骨选侧")
     else:
         return
     if pose["method"] != method or pose.get("display_frame") != "anatomical":
         raise ValueError(f"{slice_part} 需要 {method} 和 anatomical 显示坐标")
+    kind = {"hand_foot": "手足", "limb_group": "骨群"}.get(method, "长骨")
     groups = [pose["labels"]]
     for region in regions.values():
         if region["type"] != "whole_range":
-            raise ValueError(f"{slice_part} 只支持整段长骨区域")
+            raise ValueError(f"{slice_part} 只支持整段{kind}区域")
         groups.append(region["target_labels"])
         groups.extend(boundary["labels"] for boundary in region["bounds"].values())
-    if any(set(_validate_alias_list(names, aliases, slice_part)) != expected for names in groups):
-        raise ValueError(f"{slice_part} 回正和区域必须仅使用同侧目标骨 {sorted(expected)}")
+        if method in {"hand_foot", "limb_group"}:
+            # 沿用包含半体素的解剖帧上下边界，避免丢失目标骨最远端的体素。
+            for side, reduction in (("upper", "max"), ("lower", "min")):
+                boundary = region["bounds"][side]
+                if (boundary["edge"] != side or boundary.get("reduce", reduction) != reduction
+                        or boundary.get("offset_mm", 0.0) != 0.0):
+                    raise ValueError(f"{slice_part} {kind}区域需要全范围的完整边界")
+    for names in groups:
+        labels = _validate_alias_list(names, aliases, slice_part)
+        # 关节与整肢按固定顺序解读各骨的角色，其余既有协议只核对集合。
+        actual = tuple(labels) if method == "limb_group" else set(labels)
+        if actual != expected:
+            required = list(expected) if method == "limb_group" else sorted(expected)
+            raise ValueError(f"{slice_part} 回正和区域必须仅使用同侧目标骨 {required}")
 
 
 def _validate_boundary(

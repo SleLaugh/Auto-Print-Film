@@ -26,6 +26,20 @@ class SlicePartEnum(Enum):
     右尺桡骨 = "右尺桡骨"
     左胫腓骨 = "左胫腓骨"
     右胫腓骨 = "右胫腓骨"
+    左手 = "左手"
+    右手 = "右手"
+    左足 = "左足"
+    右足 = "右足"
+    左腕关节 = "左腕关节"
+    右腕关节 = "右腕关节"
+    左踝关节 = "左踝关节"
+    右踝关节 = "右踝关节"
+    左肘关节 = "左肘关节"
+    右肘关节 = "右肘关节"
+    左全手 = "左全手"
+    右全手 = "右全手"
+    左全腿 = "左全腿"
+    右全腿 = "右全腿"
     左膝关节 = "左膝关节"
     右膝关节 = "右膝关节"
     肺部 = "肺部"
@@ -54,8 +68,36 @@ PAIRED_BONE_LABELS = {
     SlicePartEnum.左尺桡骨.value: ("ulna", "radius"), SlicePartEnum.右尺桡骨.value: ("ulna", "radius"),
     SlicePartEnum.左胫腓骨.value: ("tibia", "fibula"), SlicePartEnum.右胫腓骨.value: ("tibia", "fibula"),
 }
+# 手足标签按近端、中段、末端排列。同一部位的左右请求共用无侧别标签。
+HAND_FOOT_LABELS = {
+    SlicePartEnum.左手.value: ("carpal", "metacarpal", "phalanges_hand"),
+    SlicePartEnum.右手.value: ("carpal", "metacarpal", "phalanges_hand"),
+    SlicePartEnum.左足.value: ("tarsal", "metatarsal", "phalanges_feet"),
+    SlicePartEnum.右足.value: ("tarsal", "metatarsal", "phalanges_feet"),
+}
+# 关节按模型骨群定位。整肢以带侧别的肱骨或股骨为近端锚点，末端保留指趾骨。
+LIMB_GROUP_LABELS = {
+    SlicePartEnum.左腕关节.value: ("ulna", "radius", "carpal"),
+    SlicePartEnum.右腕关节.value: ("ulna", "radius", "carpal"),
+    SlicePartEnum.左踝关节.value: ("tibia", "fibula", "tarsal"),
+    SlicePartEnum.右踝关节.value: ("tibia", "fibula", "tarsal"),
+    SlicePartEnum.左肘关节.value: ("elbow_bones",),
+    SlicePartEnum.右肘关节.value: ("elbow_bones",),
+    SlicePartEnum.左全手.value: ("humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"),
+    SlicePartEnum.右全手.value: ("humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"),
+    SlicePartEnum.左全腿.value: (
+        "femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet",
+    ),
+    SlicePartEnum.右全腿.value: (
+        "femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet",
+    ),
+}
 SHAFT_SLICE_PARTS = LONG_BONE_SLICE_PARTS | frozenset(PAIRED_BONE_LABELS)
-LIMB_SLICE_PARTS = SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS | {SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value}
+LIMB_SLICE_PARTS = (
+    SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS | frozenset(HAND_FOOT_LABELS)
+    | frozenset(LIMB_GROUP_LABELS)
+    | {SlicePartEnum.左膝关节.value, SlicePartEnum.右膝关节.value}
+)
 
 
 class StudyTypeEnum(Enum):

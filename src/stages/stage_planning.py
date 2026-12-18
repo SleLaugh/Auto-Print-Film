@@ -110,7 +110,9 @@ class PlanningStage(BaseStage):
                         key: frame[key] for key in
                         ("origin", "left_right_axis", "anterior_posterior_axis", "superior_inferior_axis")
                     }
-                    if frame.get("method", "").startswith(("shoulder_", "long_bone_", "paired_bone_")):
+                    if frame.get("method", "").startswith((
+                        "shoulder_", "long_bone_", "paired_bone_", "hand_foot_", "limb_group_",
+                    )):
                         planned["display_anatomical_frame"]["method"] = frame["method"]
                         if planned["slice_type"] == "MPR":
                             axial = prev_result["anatomical_geometry"].get("local_frames", {}).get("axial_mpr", {})

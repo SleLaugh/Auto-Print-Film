@@ -117,7 +117,10 @@ def _pipeline(*, enabled=True):
 
 @pytest.fixture
 def lung_reuse_case(tmp_path, monkeypatch):
-    image = _lung_image()
+    return _prepare_lung_case(tmp_path, monkeypatch, _lung_image())
+
+
+def _prepare_lung_case(tmp_path, monkeypatch, image):
     _prepare_series(tmp_path, "A", image)
     _prepare_series(tmp_path, "B", image)
     _prepare_series(tmp_path, "C", image)
@@ -209,6 +212,24 @@ def test_reused_series_remains_a_donor_after_original_cache_is_deleted(lung_reus
     assert third.success, third.errors
     assert len(inference_calls) == 1
     assert len(_slices(third)) == 3
+
+
+def test_table_switch_does_not_replay_cleaned_hu_when_disabled(lung_reuse_case, monkeypatch):
+    """同一卷从开切到关时必须重采样，仍允许复用第一次的分割。"""
+
+    parent, inference_calls = lung_reuse_case
+    clean = Mock(side_effect=lambda image, segmentation, **kw: image * 0 - 1024)
+    monkeypatch.setattr("src.stages.stage_reconstruction.table_sampling_image", clean)
+    first = _pipeline().run(_request(parent, "A"))
+    assert first.success, first.errors
+    pipeline = _pipeline()
+    pipeline.config.slice_part_config["slice_parts"]["肺部"]["remove_table"] = False
+    second = pipeline.run(_request(parent, "B"))
+    assert second.success, second.errors
+    assert clean.call_count == 1
+    assert len(inference_calls) == 1
+    assert any(not np.array_equal(a.pixel_array, b.pixel_array)
+               for a, b in zip(_slices(first), _slices(second)))
 
 
 def test_changed_plan_does_not_reuse_previous_slice_count(lung_reuse_case, monkeypatch):
@@ -373,3 +394,132 @@ def test_small_lung_measurement_records_stage_times_and_cache_bytes(lung_reuse_c
     (parent / "measurements.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     record_property("series_reuse_measurements", json.dumps(metrics))
     print("SERIES_REUSE_SMALL_LUNG=" + json.dumps(metrics))
+
+
+def test_empty_app_config_uses_working_directory_lung_extent(lung_reuse_case, monkeypatch):
+    parent, _ = lung_reuse_case
+    config = load_slice_part_config()
+    rule = config["slice_parts"]["肺部"]["slice_rules"]["横状位"]["MPR"]
+    monkeypatch.chdir(parent)
+    # config/ 的 30 mm 应优先于当前目录的 12 mm 和应用目录的默认 3 mm。
+    rule["face_extension_mm"]["top_mm"] = 12
+    Path("slice_part_config.json").write_text(json.dumps(config), encoding="utf-8")
+    Path("config").mkdir()
+    rule["face_extension_mm"]["top_mm"] = 30
+    Path("config/slice_part_config.json").write_text(json.dumps(config), encoding="utf-8")
+    pipeline = Pipeline(config=AppConfig(pipeline=PipelineConfig(run_preflight=False)))
+    response = pipeline.run(_request(parent, "A"))
+    assert response.success, response.errors
+    assert float(_slices(response)[0].ImagePositionPatient[2]) == pytest.approx(54.75)
+
+
+@pytest.fixture
+def lung_with_table(tmp_path, monkeypatch):
+    raw = sitk.GetArrayFromImage(_lung_image())
+    raw[:, 61:62, 1:-1] = 420
+    image = sitk.GetImageFromArray(raw)
+    image.SetSpacing((3, 3, 1.5))
+    return _prepare_lung_case(tmp_path, monkeypatch, image)
+
+
+def _table_run(pipeline, parent, name):
+    request = _request(parent, name)
+    request.plane_configs[0].fill_percent = 0
+    response = pipeline.run(request)
+    assert response.success, response.errors
+    slices = _slices(response)
+    assert len(slices) == 3
+    session = response.context.metadata.get("series_reuse_session")
+    return np.stack([ds.pixel_array for ds in slices]), bool(session and session.hit)
+
+
+def test_explicit_standard_stages_use_actual_file_in_reuse_key(lung_with_table, monkeypatch):
+    parent, inference = lung_with_table
+    path = parent / "slice_part_config.json"
+    rules = load_slice_part_config()
+    monkeypatch.chdir(parent)
+
+    def run(name, table, reuse):
+        rules["slice_parts"]["肺部"]["remove_table"] = table
+        path.write_text(json.dumps(rules), encoding="utf-8")
+        config = AppConfig(pipeline=PipelineConfig(run_preflight=False, series_reuse_enabled=reuse))
+        return _table_run(Pipeline(stages=Pipeline._default_stages(config), config=config), parent, name)
+
+    on, _ = run("A", True, True)
+    off, hit = run("B", False, True)
+    cold, _ = run("C", False, False)
+    assert not hit
+    assert len(inference) == 2
+    assert np.count_nonzero(on != off) > 0
+    np.testing.assert_array_equal(off, cold)
+
+
+@pytest.mark.parametrize("explicit_stages", [False, True])
+def test_config_edit_after_planning_keeps_cached_pixels_equal_to_cold_run(
+    lung_with_table, monkeypatch, explicit_stages,
+):
+    parent, inference = lung_with_table
+    rules = load_slice_part_config()
+    config = AppConfig(pipeline=PipelineConfig(run_preflight=False, series_reuse_enabled=True),
+                       slice_part_config=rules)
+    stages = Pipeline._default_stages(config) if explicit_stages else None
+    pipeline = Pipeline(stages=stages, config=config)
+    planning = next(stage for stage in pipeline.stages if stage.name == "planning")
+    execute = planning.execute
+
+    def edit_caller_config(context):
+        result = execute(context)
+        rules["slice_parts"]["肺部"]["remove_table"] = False
+        pipeline.config.slice_part_config["slice_parts"]["肺部"]["remove_table"] = False
+        return result
+
+    monkeypatch.setattr(planning, "execute", edit_caller_config)
+    published, _ = _table_run(pipeline, parent, "A")
+    cached, hit = _table_run(_pipeline(), parent, "B")
+    cold, _ = _table_run(_pipeline(enabled=False), parent, "C")
+    assert hit
+    assert len(inference) == 2
+    np.testing.assert_array_equal(cached, cold)
+    np.testing.assert_array_equal(published, cold)
+
+
+def test_hand_assembled_default_stages_reuse_with_their_loaded_settings(lung_with_table, monkeypatch):
+    from src.stages import (
+        AnatomicalAnalysisStage, LocalizationStage, PlanningStage, PreprocessingStage,
+        ReconstructionStage, ReportingStage, SpatialCorrectionStage,
+    )
+
+    parent, inference = lung_with_table
+    monkeypatch.chdir(parent)
+    config = AppConfig(pipeline=PipelineConfig(run_preflight=False, series_reuse_enabled=True))
+
+    def run(name):
+        stages = [PreprocessingStage(), SegmentationStage(), SpatialCorrectionStage(), LocalizationStage(),
+                  AnatomicalAnalysisStage(), PlanningStage(), ReconstructionStage(), ReportingStage()]
+        return _table_run(Pipeline(stages=stages, config=config), parent, name)
+
+    first, _ = run("A")
+    second, hit = run("B")
+    assert hit
+    assert len(inference) == 1
+    np.testing.assert_array_equal(first, second)
+
+
+def test_explicit_stage_override_keeps_its_pixels_and_skips_standard_cache(lung_with_table):
+    from src.stages import ReconstructionStage
+
+    parent, _ = lung_with_table
+    first, _ = _table_run(_pipeline(), parent, "A")
+    config = _pipeline().config
+    override = load_slice_part_config()
+    override["slice_parts"]["肺部"]["remove_table"] = False
+    stages = Pipeline._default_stages(config)
+    stages[-2] = ReconstructionStage({"slice_part_config": override})
+    second, hit = _table_run(Pipeline(stages=stages, config=config), parent, "B")
+    cold_pipeline = _pipeline(enabled=False)
+    cold_pipeline.config.slice_part_config["slice_parts"]["肺部"]["remove_table"] = False
+    cold, _ = _table_run(cold_pipeline, parent, "C")
+    assert not hit
+    assert not (parent / "B/cache/series_reuse").exists()
+    assert np.count_nonzero(first != second) > 0
+    np.testing.assert_array_equal(second, cold)

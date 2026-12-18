@@ -21,14 +21,17 @@ from typing import Dict, Any, List, Tuple
 import numpy as np
 import SimpleITK as sitk
 
+from src.config.slice_parts import SPINE_TABLE_PARTS, TABLE_REMOVAL_PARTS, load_slice_part_config
 from src.core.base_stage import BaseStage
 from src.core.context import ProcessingContext
 from src.core.resources import resource_operation
 from src.models import ReconstructionStageResult, WindowPreset
-from src.models.enums import SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS
+from src.models.enums import (
+    HAND_FOOT_LABELS, LIMB_GROUP_LABELS, SHAFT_SLICE_PARTS, SHOULDER_SLICE_PARTS, StudyTypeEnum,
+)
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
-from src.reconstruction.abdomen_table import abdomen_sampling_image
+from src.reconstruction.table_removal import table_sampling_image
 from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
 from src.reconstruction.vrt_gpu import render_formal_views
 from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
@@ -135,6 +138,15 @@ class ReconstructionStage(BaseStage):
         self.max_window_workers = window_worker_count(config)
         """窗位线程池上限；worker 数不超过窗位数量，不包含原生辅助线程。"""
     
+    def _uses_table_removal(self, request) -> bool:
+        """开关只控制 CT 正式片体素，不参与取景、定位或其他部位的工作图处理。"""
+
+        part = request.slice_part.value
+        if request.study_type != StudyTypeEnum.CT or part not in TABLE_REMOVAL_PARTS:
+            return False
+        config = self.config.get("slice_part_config") or load_slice_part_config()
+        return config["slice_parts"][part].get("remove_table", True) is True
+
     def execute(self, context: ProcessingContext) -> ProcessingContext:
         """
         执行切片或旋转相机计划，分别按窗位或渲染方式写出 DICOM。
@@ -217,11 +229,13 @@ class ReconstructionStage(BaseStage):
                 raise ValueError("整组居中需要 seg_for_reconstruction_path")
             with resource_operation("reconstruction", "read_segmentation", path=str(segmentation_path)):
                 segmentation = sitk.ReadImage(str(segmentation_path))
-        # 只在腹部正式片采样前尝试一次去床。取景、定位图与源图灰度统计仍使用原 CT。
+        # 同一请求的普通 MPR 共用采样副本，取景、定位图和其他切法仍用原工作 CT。
         sampling_image = image
-        if slice_plans and request.slice_part.value in {"上腹部", "下腹部", "全腹部"}:
-            with resource_operation("reconstruction", "abdomen_table") as details:
-                sampling_image = abdomen_sampling_image(image, segmentation)
+        if any(p["slice_type"] == "MPR" for p in slice_plans) and self._uses_table_removal(request):
+            with resource_operation("reconstruction", "remove_table") as details:
+                sampling_image = table_sampling_image(
+                    image, segmentation, spine=request.slice_part.value in SPINE_TABLE_PARTS,
+                )
                 details["applied"] = sampling_image is not image
         anatomical_analysis = context.get_result("anatomical_analysis") or {}
         # 与第六阶段消费相同的展平结果。脑区仍是独立切割目标，骨性支持
@@ -263,7 +277,9 @@ class ReconstructionStage(BaseStage):
         vrt_image = image
         vrt_path = image_path
         if len(slice_plans) < len(plans):
-            if request.slice_part.value in (SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS):
+            if (request.slice_part.value in (SHOULDER_SLICE_PARTS | SHAFT_SLICE_PARTS)
+                    or request.slice_part.value in HAND_FOOT_LABELS
+                    or request.slice_part.value in LIMB_GROUP_LABELS):
                 vrt_path = loc_result.get("vrt_for_reconstruction_path")
                 if not vrt_path:
                     part = "肩关节" if request.slice_part.value in SHOULDER_SLICE_PARTS else request.slice_part.value
@@ -365,7 +381,7 @@ class ReconstructionStage(BaseStage):
                                 ),
                                 hu_cache_session=reuse_session,
                                 localizer_intensity_cache=localizer_intensity_cache,
-                                sampling_image=sampling_image,
+                                sampling_image=sampling_image if plan["slice_type"] == "MPR" else image,
                             )
                         )
                     finally:
@@ -967,9 +983,14 @@ class ReconstructionStage(BaseStage):
                 representative_slice.TransformPhysicalPointToContinuousIndex(tuple(end_point)),
                 dtype=float,
             )
+            endpoints = np.stack([start_xyz, end_xyz])
+            if plan.get("slice_part") in HAND_FOOT_LABELS:
+                # 交线已按体素中心裁到画框。物理坐标反算可能越界一个浮点尾数，
+                # 使整幅线的采样段数向上多取一段。只收回越界端点，保留面内亚像素位置。
+                np.clip(endpoints, 0, np.asarray(representative_slice.GetSize()) - 1, out=endpoints)
             cls._paint_antialiased_polyline(
                 line_alpha_array,
-                np.stack([start_xyz, end_xyz]),
+                endpoints,
                 display_axes=(stack_axis, line_axis),
                 fixed_axis=fixed_axis,
             )

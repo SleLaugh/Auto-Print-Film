@@ -47,10 +47,9 @@ class PreflightValidator:
         if not valid:
             raise RequestValidationError(message or "请求参数无效")
 
-        registry = self.registry or CapabilityRegistry.current(
-            config.slice_part_config or None
-        )
-        registry.validate(request)
+        if not getattr(request, "original_only", False):
+            registry = self.registry or CapabilityRegistry.current(config.slice_part_config or None)
+            registry.validate(request.model_request() if getattr(request, "has_original", False) else request)
         input_path = Path(request.dicom_dir).expanduser().resolve()
         output_path = Path(request.output_dir).expanduser().resolve()
         if not input_path.exists() or not input_path.is_dir():
@@ -79,6 +78,8 @@ class PreflightValidator:
         if not existing_parent.is_dir() or not os.access(existing_parent, os.W_OK):
             raise RequestValidationError(f"输出目录父级不可写: {existing_parent}")
 
+        if getattr(request, "original_only", False):
+            return
         validate_nnunet_command(
             self.executable_finder,
             predict_command=config.nnunet.predict_command,

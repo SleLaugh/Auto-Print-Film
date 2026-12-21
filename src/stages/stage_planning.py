@@ -53,7 +53,7 @@ class PlanningStage(BaseStage):
         prev_result = {**prev_result, **anatomical_result}
 
         request = context.request
-        self._assign_plane_config_ids(request.plane_configs)
+        self._assign_plane_config_ids(context.metadata.get("all_plane_configs", request.plane_configs))
         coords = prev_result.get('coords', {})
 
         DebugLog("=" * 60)

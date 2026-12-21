@@ -373,7 +373,7 @@ class ReportingStage(BaseStage):
             'validation': validation,
             'outputs': {
                 'report': str(output_dir / 'report.json'),
-                'nifti': str(output_dir / 'nifti'),
+                'nifti': '' if getattr(context.request, 'original_only', False) else str(output_dir / 'nifti'),
                 'metadata': planning.get('metadata_path', ''),
                 'axial': str(output_dir / '横状位'),
                 'sagittal': str(output_dir / '矢状位'),
@@ -579,6 +579,16 @@ class ReportingStage(BaseStage):
 
         for ordinal, plane_config in enumerate(plane_configs, start=1):
             config = plane_config.to_dict()
+            if config['SliceType'] == 'ORIGINAL':
+                config_id = plane_config.config_id or f'配置{ordinal:02d}'
+                matches = [item for item in outputs if item.get('config_id') == config_id]
+                if len(matches) != 1 or any(
+                    item.get('slice_type') != 'ORIGINAL'
+                    or item.get('source_plane') != config['Plane']
+                    or list(item.get('window_outputs', {})) != list(dict.fromkeys(config['WindowPresets']))
+                    for item in matches
+                ):
+                    errors.append(f'{config_id} 的原图输出与请求不符')
             if config['SliceType'] == 'VRT':
                 config_id = plane_config.config_id or f'配置{ordinal:02d}'
                 matches = [item for item in outputs if item.get('config_id') == config_id]
@@ -666,7 +676,8 @@ class ReportingStage(BaseStage):
                         expected_count=expected_count,
                         expected_thickness=expected_thickness,
                         expected_spacing=expected_spacing,
-                        expected_side=target_laterality(requested_part),
+                        expected_side=(output.get("source_side") if output.get("slice_type") == "ORIGINAL"
+                                       else target_laterality(requested_part)),
                         expected_frame_uid=output.get("display_frame_uid"),
                     )
                 plan_series.append(result)

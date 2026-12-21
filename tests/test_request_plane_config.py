@@ -65,7 +65,7 @@ class PlaneConfigRequestTest(unittest.TestCase):
 
         self.assertEqual(
             [slice_type.value for slice_type in SliceType],
-            ["MPR", "CPR", "椎间隙", "VRT"],
+            ["MPR", "CPR", "椎间隙", "VRT", "ORIGINAL"],
         )
 
     def test_plane_config_parses_explicit_cpr_slice_type(self):

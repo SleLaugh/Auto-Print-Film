@@ -9,12 +9,14 @@ from contextlib import ExitStack
 from copy import copy, deepcopy
 from dataclasses import replace
 from datetime import datetime
+from functools import cached_property
 from pathlib import Path
 import shutil
 import time
 from typing import Any, Callable, List, Optional
 
 from src.config import AppConfig, load_app_config, load_slice_part_config
+from src.config.loader import load_original_config
 from src.capacity import capacity_enabled, capacity_session, record_capacity_details
 from src.utils import DebugLog, ErrorLog, RunLog
 
@@ -44,6 +46,7 @@ _STAGE_LOG_LABELS = {
     "reconstruction": "重建与输出",
     "reporting": "校验与结果汇总",
 }
+_STAGE_DESCRIPTIONS = {**_STAGE_LOG_LABELS, "original": "原图出片"}
 """稳定阶段名对应的日志可读职责；自定义测试阶段统一显示为“自定义阶段”。"""
 
 
@@ -71,16 +74,25 @@ class Pipeline:
             preflight: 可替换的预检器，方便纯框架测试使用假依赖。
             artifact_manager_factory: 产物管理器工厂，方便隔离文件系统测试。
         """
-        self.config = config or load_app_config()
-        """本次 Pipeline 使用的唯一生效配置。"""
-        if not stages and not self.config.slice_part_config:
-            self.config = replace(self.config, slice_part_config=load_slice_part_config())
-        self.stages = stages or self._default_stages(self.config)
-        """按执行顺序排列的阶段实例。"""
+        # 直到知道本次请求的切法，才加载模型配置及构造默认阶段。
+        if config is not None:
+            self.config = config
+        if stages:
+            self.stages = stages
         self.preflight = preflight or PreflightValidator()
         """任何输出变更前运行的无副作用预检器。"""
         self.artifact_manager_factory = artifact_manager_factory or ArtifactManager
         """按请求输出目录创建产物管理器的工厂。"""
+
+    @cached_property
+    def config(self) -> AppConfig:
+        return load_app_config()
+
+    @cached_property
+    def stages(self) -> list[BaseStage]:
+        if not self.config.slice_part_config:
+            self.config = replace(self.config, slice_part_config=load_slice_part_config())
+        return self._default_stages(self.config)
 
     @staticmethod
     def _default_stages(config: AppConfig) -> List[BaseStage]:
@@ -146,8 +158,8 @@ class Pipeline:
 
     def _job_inputs(self) -> tuple[AppConfig, list[BaseStage], bool]:
         """为本次任务固定生效参数，保留调用方在 run 开始前对部位规则的修改。"""
-        config = deepcopy(self.config)
         stages = list(self.stages)
+        config = deepcopy(self.config)
         if tuple(stage.name for stage in stages) != tuple(_STAGE_LOG_LABELS):
             return config, stages, False
         specs = self._standard_stage_specs(self.config)
@@ -174,17 +186,26 @@ class Pipeline:
     def run(self, request: Any) -> Response:
         """执行任务，并确保任一可捕获异常都有失败报告。"""
 
-        with capacity_session(
-            request, enabled=self.config.logging.debug_log_file_enabled,
-        ) as diagnostics:
-            try:
-                response = self._run(request)
+        try:
+            runner = self
+            if getattr(request, "original_only", False):
+                # 任务副本隔离两条链，避免延迟属性创建默认八阶段或读取部位配置。
+                from src.stages.stage_original import OriginalStage
+                from src.stages.stage_reporting import ReportingStage
+                runner = copy(self)
+                if "config" not in vars(runner):
+                    runner.config = load_original_config()
+                runner.stages = [OriginalStage(), ReportingStage()]
+            with capacity_session(
+                request, enabled=runner.config.logging.debug_log_file_enabled,
+            ) as diagnostics:
+                response = runner._run(request)
                 if diagnostics is not None:
                     diagnostics.status = "succeeded" if response.success else "failed"
                 return response
-            except BaseException as error:
-                self._try_write_failure_report(request, error)
-                raise
+        except BaseException as error:
+            self._try_write_failure_report(request, error)
+            raise
 
     def _run(self, request: Any) -> Response:
         """
@@ -195,6 +216,13 @@ class Pipeline:
         后续阶段统一标记 skipped。
         """
         config, stages, standard_stages = self._job_inputs()
+        model_request = None
+        if getattr(request, "has_original", False) and not request.original_only:
+            from src.stages.stage_original import OriginalStage
+            model_request = request.model_request()
+            stages.insert(-1, OriginalStage())
+            # 混合计划编号包含原图项，不能命中或发布普通整套 HU 快照。
+            standard_stages = False
         RunLog(f"Pipeline 开始执行，共 {len(stages)} 个阶段")
         if config.pipeline.run_preflight:
             self.preflight.validate(request, config)
@@ -221,14 +249,18 @@ class Pipeline:
         context.job_status = JobStatus.RUNNING
         context.started_at = self._now()
         from .series_reuse import series_reuse_requested
-        context.metadata["series_reuse_requested"] = series_reuse_requested(request, config)
+        context.metadata["series_reuse_requested"] = (
+            not getattr(request, "has_original", False) and series_reuse_requested(request, config)
+        )
+        if model_request is not None:
+            context.metadata["all_plane_configs"] = request.plane_configs
         pipeline_start = time.monotonic()
         self._write_manifest(context, artifacts)
 
         with ExitStack() as reuse_cleanup:
             for index, stage in enumerate(stages):
                 record = context.stage_records[stage.name]
-                stage_label = _STAGE_LOG_LABELS.get(stage.name, "自定义阶段")
+                stage_label = _STAGE_DESCRIPTIONS.get(stage.name, "自定义阶段")
                 try:
                     record.start()
                     RunLog(
@@ -242,6 +274,13 @@ class Pipeline:
                     reuse = context.metadata.get("series_reuse_session")
                     if reuse is not None and reuse.can_restore(stage.name):
                         context = reuse.restore_stage(context, stage.name)
+                    elif model_request is not None and stage.name not in {"original", "reporting"}:
+                        # 模型阶段只能看到原有切法。清单、错误和最终报告始终使用完整请求。
+                        context.request = model_request
+                        try:
+                            context = stage.execute(context)
+                        finally:
+                            context.request = request
                     else:
                         context = stage.execute(context)
                     if stage.name == "preprocessing" and standard_stages:
@@ -276,7 +315,7 @@ class Pipeline:
                         pending = context.stage_records[remaining.name]
                         if pending.status is StageStatus.PENDING:
                             pending.skip()
-                            remaining_label = _STAGE_LOG_LABELS.get(
+                            remaining_label = _STAGE_DESCRIPTIONS.get(
                                 remaining.name,
                                 "自定义阶段",
                             )

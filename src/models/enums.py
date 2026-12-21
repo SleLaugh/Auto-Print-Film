@@ -113,6 +113,7 @@ class SliceType(Enum):
     CPR = "CPR"
     椎间隙 = "椎间隙"
     VRT = "VRT"
+    ORIGINAL = "ORIGINAL"
 
 
 class VRTRenderMode(Enum):

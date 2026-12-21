@@ -3,7 +3,9 @@
 跨阶段职责、旧配置迁移及腹部/四肢的扩展边界见
 [回正与区域配置分离设计](../../docs/superpowers/architecture/2026-11-18-回正与区域配置分离设计.md)。
 
-`slice_part_config.json` 是切割部位相关配置的唯一事实来源。它同时控制：
+[ORIGINAL 原图出片](../../docs/superpowers/architecture/2026-12-21-ORIGINAL原图出片设计.md)无需登记部位或模型。原图窗在 `window_presets.json` 中以宽、位双零表示，详见[窗位规则](../../docs/superpowers/modules/viewer/2026-10-08-请求级窗位与固定灰度显示设计.md#原图窗)。
+
+`slice_part_config.json` 是模型切法的切割部位相关配置的唯一事实来源。它同时控制：
 
 - 原始扫描层厚对应的 nnUNet 分割模型；
 - 标签别名、独立回正输入和定位区域的边界；

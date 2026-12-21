@@ -11,6 +11,7 @@ class WindowPresetsTest(unittest.TestCase):
     """汇总 `WindowPresetsTest` 相关测试场景。"""
 
     EXPECTED_PRESETS = {
+        "原图窗": (0, 0),
         "脑窗": (80, 40),
         "骨窗": (2500, 400),
         "肺窗": (1600, -600),

@@ -96,6 +96,13 @@ def _coerce_timeout_map(value: Any) -> Dict[str, float]:
     }
 
 
+def load_original_config() -> AppConfig:
+    """纯原图仅依赖通用日志设置，不打开模型和部位配置。"""
+    path = config_path("logger_config.json")
+    logging = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return load_app_config(defaults={"logging": logging}, environ={})
+
+
 def load_app_config(
     *,
     explicit: Optional[Mapping[str, Any]] = None,

@@ -39,6 +39,7 @@ if __name__ == "__main__":
 from src.core import Pipeline
 from src.core.delivery_report import write_failure_report
 from src.config import load_app_config
+from src.config.loader import load_original_config
 from src.diagnostics import start_task_diagnostics
 from src.models import (
     Request,
@@ -97,15 +98,14 @@ def parse_arguments():
     
     # 添加 --slice_part 参数
     # default='腰椎' 表示如果不指定，默认处理腰椎
-    # choices 限制了只能从列表中选一个值，输入其他会报错
+    # 纯原图可接收模型表外名称，其余请求仍按枚举校验。
     slice_part_choices = [e.value for e in SlicePartEnum]
     parser.add_argument(
         '--slice_part',
         dest='slice_part',
         type=str,
         default='腰椎',
-        choices=slice_part_choices,
-        help=f'切割部位，可选值: {", ".join(slice_part_choices)}'
+        help=f'纯 ORIGINAL 可传任意部位，其他切法可选值: {", ".join(slice_part_choices)}'
     )
 
     parser.add_argument(
@@ -113,7 +113,6 @@ def parse_arguments():
         dest='study_type',
         type=str,
         default=StudyTypeEnum.CT.value,
-        choices=[e.value for e in StudyTypeEnum],
         help='检查类型'
     )
 
@@ -147,7 +146,7 @@ def parse_arguments():
         type=str,
         default=None,
         # 这里先采用 JSON 字符串，避免为一个小参数组同时维护命令行文件入口。
-        help='三平面重建参数 JSON 数组，层厚、层间距、数量至少传一项，值为 0 表示未配置；VRT 需要正整数 SliceImageCount 和 RenderMode=骨骼灰度；普通切片示例: [{"Plane":"冠状位","SliceImageCount":20,"WindowPresets":["骨窗"],"SliceType":"MPR"}]'
+        help='三平面重建参数 JSON 数组，ORIGINAL 可省略全部采样参数，普通重建的层厚、层间距、数量至少传一项，值为 0 表示未配置；VRT 需要正整数 SliceImageCount 和 RenderMode=骨骼灰度；普通切片示例: [{"Plane":"冠状位","SliceImageCount":20,"WindowPresets":["骨窗"],"SliceType":"MPR"}]'
     )
 
     parser.add_argument(
@@ -161,7 +160,22 @@ def parse_arguments():
     # 解析命令行输入的参数
     # 比如运行：python script.py -i /path/to/dicom -o /path/to/output --slice_part 颈椎
     # 就会把参数解析成对象返回
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not _original_only_argument(args.plane_configs):
+        if args.slice_part not in slice_part_choices or args.study_type not in [e.value for e in StudyTypeEnum]:
+            parser.error(f"不支持的切割部位或检查类型: {args.slice_part}, {args.study_type}")
+    return args
+
+
+def _original_only_argument(value):
+    """仅预判要加载的配置，正式解析及错误处理保持在日志初始化之后。"""
+    try:
+        items = json.loads(value) if value else None
+    except (TypeError, ValueError):
+        return False
+    return isinstance(items, list) and bool(items) and all(
+        isinstance(item, dict) and item.get("SliceType") == "ORIGINAL" for item in items
+    )
 
 
 def parse_plane_configs(value):
@@ -230,7 +244,7 @@ def main(*, startup_error=None):
         study_type = args.study_type
         scan_thickness = args.scan_thickness
 
-        app_config = load_app_config()
+        app_config = load_original_config() if _original_only_argument(args.plane_configs) else load_app_config()
         configure_logging(app_config.logging, output_dir=args.output)
         logging_configured = True
         RunLog("SpineMPRProcessor v1.0.0 启动")
@@ -258,8 +272,8 @@ def main(*, startup_error=None):
         request_kwargs = {
             'dicom_dir': args.input,
             'output_dir': args.output,
-            'slice_part': SlicePartEnum(args.slice_part),
-            'study_type': StudyTypeEnum(args.study_type),
+            'slice_part': args.slice_part,
+            'study_type': args.study_type,
             'scan_thickness': args.scan_thickness,
         }
         if plane_configs is not None:

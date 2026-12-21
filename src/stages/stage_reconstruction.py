@@ -46,7 +46,7 @@ from src.reconstruction.dicom import (
     write_localizer_dicom,
 )
 from src.reconstruction.localizer_orientation import annotate_localizer
-from src.reconstruction.windowing import apply_window_to_image, unique_window_presets
+from src.reconstruction.windowing import apply_window_to_image, unique_window_presets, resolve_request_windows
 from src.reconstruction.hu_cache import (
     capture_plan,
     initialize_hu_cache,
@@ -213,6 +213,7 @@ class ReconstructionStage(BaseStage):
             DebugLog("  没有可执行的切片计划")
             return context
 
+        request_windows = resolve_request_windows(request)
         with resource_operation("reconstruction", "read_source_image", path=str(image_path)):
             image = sitk.ReadImage(str(image_path))
         localizer_intensity_cache = _LocalizerIntensityCache(image)
@@ -371,7 +372,7 @@ class ReconstructionStage(BaseStage):
                                 output_root=output_root,
                                 study_uid=study_uid,
                                 source_metadata=source_metadata,
-                                custom_window_presets=getattr(request, "window_presets", None),
+                                custom_window_presets=request_windows,
                                 target_framer=target_framer,
                                 localization_result=loc_result,
                                 anatomical_analysis=anatomical_analysis,
@@ -700,6 +701,7 @@ class ReconstructionStage(BaseStage):
         study_uid = source_metadata.get("0020|000d") or new_uid()
         output_root = Path(request.output_dir)
         plan_results = []
+        request_windows = resolve_request_windows(request)
         for cached in iter_cached_plans(hu_cache_dir):
             plan = dict(cached["plan"])
             config_id = str(plan.get("config_id") or "")
@@ -722,7 +724,7 @@ class ReconstructionStage(BaseStage):
             localizer = cached["localizer"]
             localizer_render = _LocalizerRender(**localizer) if localizer is not None else None
             windows = unique_window_presets(
-                plan["window_presets"], custom_presets=request.window_presets,
+                plan["window_presets"], custom_presets=request_windows,
             )
             region_name = self._plan_region_name(plan)
             output_plane = str(plan.get("output_plane") or plan["plane"])

@@ -8,7 +8,7 @@
 import math
 from pathlib import Path
 from typing import Optional, Dict, Any, List
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from .enums import (
     SlicePartEnum,
     StudyTypeEnum,
@@ -21,6 +21,25 @@ from .window import (
     get_window_preset,
     parse_window_presets,
 )
+
+
+@dataclass(frozen=True)
+class OriginalIdentifier:
+    """纯原图任务可传模型配置之外的业务名称，不参与文件路径构造。"""
+    value: str
+
+
+def _identifier(enum, value, original_only):
+    if isinstance(value, (enum, OriginalIdentifier)):
+        value = value.value
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("切割部位和检查类型必须为非空字符串")
+    try:
+        return enum(value)
+    except ValueError:
+        if original_only:
+            return OriginalIdentifier(value)
+        raise
 
 
 def _parse_scan_thickness(value: Any) -> float:
@@ -82,7 +101,7 @@ def parse_fill_percent(value: Any) -> float | None:
 
 @dataclass
 class PlaneConfig:
-    """单个重建状位的采样和显示配置；层厚、层间距、数量至少提供一项。"""
+    """单个状位的采样和显示配置。原图可省略采样参数。"""
     # 重建状位：横状位、矢状位或冠状位。
     plane: PlaneTypeEnum
     # 目标层厚，单位按业务输入约定使用 mm。
@@ -231,9 +250,9 @@ class Request:
     # 本次任务的输出根目录。
     output_dir: str
     # 切割部位决定模型匹配和定位配置。
-    slice_part: SlicePartEnum = SlicePartEnum.腰椎
+    slice_part: SlicePartEnum | OriginalIdentifier = SlicePartEnum.腰椎
     # 检查类型当前主要用于模型规则匹配。
-    study_type: StudyTypeEnum = StudyTypeEnum.CT
+    study_type: StudyTypeEnum | OriginalIdentifier = StudyTypeEnum.CT
     # 当前原始扫描层厚，单位 mm；模型选择按配置区间匹配。
     scan_thickness: float = 1.0
     # 三平面重建参数；调用方不传时使用 default_plane_configs。
@@ -247,11 +266,27 @@ class Request:
 
     def __post_init__(self) -> None:
         # 兼容代码内直接传入字典的调用方，同时确保后续阶段拿到统一实体。
+        self.slice_part = _identifier(SlicePartEnum, self.slice_part, self.original_only)
+        self.study_type = _identifier(StudyTypeEnum, self.study_type, self.original_only)
         self.window_presets = parse_window_presets(self.window_presets)
         if self.cache_dir is None:
             self.cache_dir = ""
         if self.series_cache_parent is None:
             self.series_cache_parent = ""
+
+    @property
+    def original_only(self) -> bool:
+        return bool(self.plane_configs) and all(cfg.slice_type == SliceType.ORIGINAL for cfg in self.plane_configs)
+
+    @property
+    def has_original(self) -> bool:
+        return any(cfg.slice_type == SliceType.ORIGINAL for cfg in self.plane_configs)
+
+    def model_request(self):
+        """混合任务的模型链共享原配置对象，保留全局编号和目录名。"""
+        return replace(self, plane_configs=[
+            cfg for cfg in self.plane_configs if cfg.slice_type != SliceType.ORIGINAL
+        ])
 
     # ===== 后续扩展字段（取消注释即可使用）=====
     # patient_name: str = ""
@@ -319,12 +354,8 @@ class Request:
         return cls(
             dicom_dir=data['dicom_dir'],
             output_dir=data['output_dir'],
-            slice_part=SlicePartEnum(
-                data.get('SlicePart', SlicePartEnum.腰椎.value)
-            ),
-            study_type=StudyTypeEnum(
-                data.get('StudyType', StudyTypeEnum.CT.value)
-            ),
+            slice_part=data.get('SlicePart', SlicePartEnum.腰椎.value),
+            study_type=data.get('StudyType', StudyTypeEnum.CT.value),
             scan_thickness=_parse_scan_thickness(data['ScanThickness']),
             # 未提供 plane_configs 时使用默认横状位骨窗配置。
             plane_configs=[
@@ -398,7 +429,7 @@ class Request:
                 plane_config.slice_image_count,
             )
             provided_count = sum(value is not None for value in sampling_values)
-            if provided_count == 0:
+            if provided_count == 0 and plane_config.slice_type != SliceType.ORIGINAL:
                 return False, (
                     f"{plane_value} 层厚、层间距、数量必须至少传入其中一个"
                 )
@@ -432,6 +463,10 @@ class Request:
             if not plane_config.window_presets:
                 return False, f"{plane_value} 窗宽窗位不能为空"
             for window_name in plane_config.window_presets:
+                if plane_config.slice_type == SliceType.ORIGINAL and (
+                    window_name in {".", ".."} or "/" in window_name or "\\" in window_name
+                ):
+                    return False, f"窗位名称不能包含目录路径: {window_name}"
                 try:
                     get_window_preset(window_name, self.window_presets)
                 except ValueError as exc:

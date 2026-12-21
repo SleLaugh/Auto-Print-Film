@@ -30,6 +30,11 @@ class WindowPreset:
     window_width: float
     window_center: float
 
+    @property
+    def uses_source_window(self) -> bool:
+        """名称和双零都是源窗标记，解析时保持原请求名称。"""
+        return self.name == "原图窗" or (self.window_width == 0 and self.window_center == 0)
+
     def to_dict(self) -> dict[str, Any]:
         """序列化为命令行和请求报告使用的公共字段格式。"""
 
@@ -66,8 +71,8 @@ def load_window_presets(path: Path | None = None) -> dict[str, WindowPreset]:
             raise ValueError(f"窗宽窗位配置第 {index + 1} 项 name 不能为空")
         if name in presets:
             raise ValueError(f"窗宽窗位配置名称重复: {name}")
-        if not _is_finite_number(width) or width <= 0:
-            raise ValueError(f"窗宽窗位 {name} 的 window_width 必须是大于 0 的有限数值")
+        if not _is_finite_number(width) or width < 0 or (width == 0 and center != 0):
+            raise ValueError(f"窗宽窗位 {name} 的 window_width 必须是大于 0 的有限数值，原图窗可传双零")
         if not _is_finite_number(center):
             raise ValueError(f"窗宽窗位 {name} 的 window_center 必须是有限数值")
         presets[name] = WindowPreset(name, width, center)
@@ -88,8 +93,8 @@ def parse_window_preset(value: Any, index: int | None = None) -> WindowPreset:
     center = value.get("windowLevel", value.get("window_center"))
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"{label} Name 不能为空")
-    if not _is_finite_number(width) or width <= 0:
-        raise ValueError(f"窗宽窗位 {name} 的 windowWidth 必须大于 0")
+    if not _is_finite_number(width) or width < 0 or (width == 0 and center != 0):
+        raise ValueError(f"窗宽窗位 {name} 的 windowWidth 必须大于 0，原图窗可传双零")
     if not _is_finite_number(center):
         raise ValueError(f"窗宽窗位 {name} 的 windowLevel 必须是数值")
     return WindowPreset(name.strip(), width, center)

@@ -1,8 +1,8 @@
 # AutoPrintFilm
 
-医学影像处理流水线：读取 DICOM 序列，转换为 NIfTI，调用 nnUNet 做分割，并继续执行空间校正、标签定位、解剖分析、切片规划、图像重建和结果校验。
+AutoPrintFilm 从 DICOM 序列生成成片、定位图和交付报告。纯 [ORIGINAL 原图出片](#original-原图出片)直接取片或合层，无需 NIfTI、nnUNet、GPU 或模型文件。
 
-默认 Pipeline 固定为八个阶段：
+模型切法默认按八个阶段执行。
 
 ```text
 1 前处理 -> 2 分割 -> 3 空间校正 -> 4 标签定位
@@ -15,8 +15,8 @@ Python 内部判断影像与切割配置是否匹配；用法见 [相同序列�
 ## 环境要求
 
 - 源码开发：Python 3.10 或 3.11、pip；发布程序已自带应用运行时
-- 外部 nnUNet 推理环境；GPU 推理所需的 PyTorch / CUDA 在该外部环境中维护
-- nnUNet 模型文件：需要放在本机可访问的目录，并通过环境变量或配置文件指定
+- 模型切法需要外部 nnUNet 推理环境，GPU 推理所需的 PyTorch / CUDA 在该环境中维护
+- 模型切法使用的 nnUNet 模型文件需放在本机可访问的目录，并通过环境变量或配置文件指定
 
 ## 生产发布
 
@@ -415,6 +415,18 @@ python main.py -i /path/to/dicom_dir -o /path/to/output_dir \
   --study_type CT --scan_thickness 1.0
 ```
 
+### ORIGINAL 原图出片
+
+纯 `ORIGINAL` 直接读取单帧灰阶 DICOM 序列，跳过 NIfTI、模型和部位定位。所有部位共用源图方向与视野，`Plane` 填原片对应状位。三项采样参数全为 0 或省略时逐张输出。只传层厚时按同样的中心间距合层。原图 `FillPercent` 取 0 至 100，50 表示以原图中心放大 1.5 倍，100 为 2 倍。混合请求中的其他切法仍执行原流程。详见[原图出片](docs/superpowers/architecture/2026-12-21-ORIGINAL原图出片设计.md)。
+
+```json
+[{"Plane":"横状位","SliceType":"ORIGINAL","SliceThickness":2,"FillPercent":50,"WindowPresets":["原图窗"]}]
+```
+
+### 窗宽窗位
+
+ORIGINAL、MPR、CPR、椎间隙选择“原图窗”，或使用宽和位均为 0 的具名预设时，正式片和定位图统一按原片翻页顺序读取本次 DICOM 的首对有效窗值。保留原窗名，缺少有效值则报错。VRT 不使用窗位。
+
 如需为本次任务覆盖窗宽窗位，可传入 `--window_presets` JSON 数组。列表中按
 `Name` 匹配 `plane_configs` 使用的窗位名称；未覆盖的名称继续从
 `src/config/window_presets.json` 查找。列表可以包含本次 `plane_configs` 未使用的
@@ -425,14 +437,14 @@ python main.py -i /path/to/dicom_dir -o /path/to/output_dir --scan_thickness 3.0
   --window_presets '[{"Name":"骨窗","windowWidth":50,"windowLevel":60}]'
 ```
 
-命令行可识别的 `--slice_part` 值：
+模型切法可识别的 `--slice_part` 值如下。纯 ORIGINAL 接受额外的非空部位和检查类型名称。
 
 ```text
 颅脑, 颈椎, 胸椎, 腰椎, 胸腰椎, 全脊柱, 左肩关节带肱骨, 左肩关节不带肱骨, 右肩关节带肱骨, 右肩关节不带肱骨, 左膝关节, 右膝关节, 左肱骨, 右肱骨, 左股骨, 右股骨, 左尺桡骨, 右尺桡骨, 左胫腓骨, 右胫腓骨, 左手, 右手, 左足, 右足, 左腕关节, 右腕关节, 左肘关节, 右肘关节, 左踝关节, 右踝关节, 左全腿, 右全腿, 左全手, 右全手, 肺部, 骶骨, 髋骨, 上腹部, 下腹部, 全腹部
 ```
 
 当前已启用：颅脑、颈椎、胸椎、腰椎、胸腰椎、全脊柱、左右肩关节的带肱骨和不带肱骨四套、左右膝关节、左右肱骨、左右股骨、左右尺桡骨、左右胫腓骨、左右手、左右足、左右腕关节、左右肘关节、左右踝关节、左右全腿、左右全手、肺部、髋骨、上腹部、下腹部、全腹部；
-骶骨目前保留协议值但由预检拒绝。
+骶骨在模型切法下保留协议值但由预检拒绝。
 
 查看命令帮助：
 
@@ -688,7 +700,7 @@ GDCM写盘后设置 `RescaleSlope=窗宽/65535`、`RescaleIntercept=窗位-窗�
 当前正式注册 CT 的横状位、矢状位和冠状位重建能力：
 
 - 颈椎、胸椎、腰椎、胸腰椎、全脊柱、肺部、颅脑、髋骨、上腹部、下腹部、全腹部三状位均支持基础 `MPR`；
-- 每项 `plane_configs` 通过 `SliceType` 显式选择 `MPR`、`CPR`、`椎间隙` 或 `VRT`，
+- 每项 `plane_configs` 通过 `SliceType` 显式选择 `MPR`、`CPR`、`椎间隙`、`VRT` 或 `ORIGINAL`，
   未传时默认 `MPR`，系统不再按部位和状位自动改变切法；
 - 颈椎、腰椎横状位额外支持 `椎间隙`；当前颈椎配置只生成 `C2_C3` 至
   `C6_C7`，不生成包含环椎 C1 的 `C1_C2`；
@@ -814,7 +826,7 @@ Localizer 保留固定参考点、方向和首末像素物理范围；粗网格�
 斜切位置；质量不足时明确回退。切片仍按上位椎体到下位椎体排列；排列方向不决定
 画面上下。像素采样与 DICOM 方向、位置标签使用同一套实际坐标。
 
-每个 `plane_configs` 配置可传 `SliceThickness`（层厚）、`SliceSpacing`（层间距）
+MPR、CPR、椎间隙的每个 `plane_configs` 配置可传 `SliceThickness`（层厚）、`SliceSpacing`（层间距）
 和 `SliceImageCount`（数量），分别记为 `t`、`s`、`c`。`t` 是单张图沿法向覆盖的毫米厚度，
 `s` 是相邻中心面沿堆叠方向的毫米距离，`c` 是每个实际切割区域的张数。
 三项至少传入其中一项。第六阶段取得当前
@@ -998,7 +1010,7 @@ CPR 深度来自真实计划曲线，MPR 来自第五阶段有效四棱柱/主�
 使用冠状定位背景，冠状位使用矢状定位背景。
 
 未传 `--plane_configs` 时默认请求横状位骨窗 MPR；需要矢状位、冠状位或专用
-`SliceType` 时应显式传入 `--plane_configs`。MR 和骶骨会在处理输出前由预检明确拒绝。
+`SliceType` 时应显式传入 `--plane_configs`。模型切法对 MR 和骶骨仍在预检时拒绝，纯 ORIGINAL 不受此限制。
 
 颅脑、髋骨、肺部、上腹部、下腹部和全腹部在第三阶段不再做整卷 XY 回正，方向由第五阶段确定后在第七阶段
 采样时应用，避免重复旋转。脊柱第三阶段使用可靠逐椎体镜像角汇聚生成 XY 候选；

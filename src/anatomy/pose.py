@@ -14,6 +14,7 @@ from src.anatomy.limb_group_frame import estimate_limb_group_frame
 from src.anatomy.long_bone_frame import estimate_long_bone_frame
 from src.anatomy.paired_bone_frame import estimate_paired_bone_frame
 from src.anatomy.lung import estimate_lung_frame_with_diagnostics
+from src.anatomy.ribs import estimate_rib_frame
 from src.anatomy.shoulder import estimate_shoulder_frame
 from src.anatomy.spine import estimate_spine_frame_with_diagnostics
 from src.models import AnatomicalGeometryResult
@@ -37,6 +38,10 @@ class PoseInputs:
 
 
 PoseEstimator = Callable[[PoseInputs], tuple[AnatomicalGeometryResult, dict[str, Any]]]
+
+
+def _ribs(inputs: PoseInputs):
+    return estimate_rib_frame(inputs.image, inputs.label_indices_zyx)
 
 
 def _brain(inputs: PoseInputs):
@@ -124,7 +129,7 @@ def _spine(inputs: PoseInputs):
 
 
 POSE_ESTIMATORS: dict[str, PoseEstimator] = {
-    "hand_foot": _hand_foot,
+    "ribs": _ribs, "hand_foot": _hand_foot,
     "long_bone": _long_bone, "paired_bone": _paired_bone, "limb_group": _limb_group,
     "shoulder": _shoulder, "knee": _knee, "brain": _brain, "lung": _lung, "hip": _hip, "spine": _spine,
 }

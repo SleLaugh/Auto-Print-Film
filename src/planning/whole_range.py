@@ -224,7 +224,7 @@ def build_whole_range_plan_from_bbox(
     """
     根据整体 bbox 构建指定状位的默认直线整切计划。
 
-    颈椎和肩关节的横状位 MPR 使用各自的长轴局部坐标。
+    颈椎和肩关节横状位 MPR 使用长轴局部坐标，肋骨横状位使用统一斜切坐标。
     颈椎旧结果缺少局部坐标时沿用整体坐标。
     """
 
@@ -248,10 +248,12 @@ def build_whole_range_plan_from_bbox(
         if (
             plane_config.plane == PlaneTypeEnum.横状位
             and plane_config.slice_type is SliceType.MPR
-            and (request.slice_part.value == "颈椎" or request.slice_part.value in SHOULDER_SLICE_PARTS)
+            and (request.slice_part.value in {"颈椎", "肋骨"} or request.slice_part.value in SHOULDER_SLICE_PARTS)
         ):
             if request.slice_part.value in SHOULDER_SLICE_PARTS and "axial_mpr" not in geometry.local_frames:
                 raise ValueError("肩关节横状位 MPR 缺少肱骨干专用坐标")
+            if request.slice_part.value == "肋骨" and "axial_mpr" not in geometry.local_frames:
+                raise ValueError("肋骨横状位 MPR 缺少斜切坐标")
             anatomical_frame = geometry.local_frames.get("axial_mpr", anatomical_frame)
         plan = _build_whole_range_plan_from_anatomical_frame(
             request=request,

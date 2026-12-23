@@ -182,7 +182,7 @@ class LocalizationOperations(
 
         # 独立几何 helper 允许省略 method；生产流程始终传入已校验的 pose.method。
         method = pose_method or {
-            "肺部": "lung", "颅脑": "brain", "髋骨": "hip",
+            "肋骨": "ribs", "肺部": "lung", "颅脑": "brain", "髋骨": "hip",
             "颈椎": "spine", "胸椎": "spine", "腰椎": "spine",
             "胸腰椎": "spine", "全脊柱": "spine",
         }.get(slice_part)
@@ -801,7 +801,7 @@ class LocalizationOperations(
                 'reason': 'correction_requested 为 false',
             }
         if image is not None and pose_method in {
-            "brain", "hip", "lung", "knee", "shoulder", "long_bone", "paired_bone", "hand_foot", "limb_group",
+            "ribs", "brain", "hip", "lung", "knee", "shoulder", "long_bone", "paired_bone", "hand_foot", "limb_group",
         }:
             # 三维姿态在第五阶段计算，重建时一次采样到最终方向。
             # 此处不再分配整块 PCA 点云或先做整卷 XY 插值。

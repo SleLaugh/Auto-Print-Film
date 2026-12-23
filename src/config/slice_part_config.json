@@ -1,6 +1,12 @@
 {
     "schema_version": 1,
     "label_aliases": {
+        "ribs": [
+            "rib_left_1", "rib_left_2", "rib_left_3", "rib_left_4", "rib_left_5", "rib_left_6",
+            "rib_left_7", "rib_left_8", "rib_left_9", "rib_left_10", "rib_left_11", "rib_left_12",
+            "rib_right_1", "rib_right_2", "rib_right_3", "rib_right_4", "rib_right_5", "rib_right_6",
+            "rib_right_7", "rib_right_8", "rib_right_9", "rib_right_10", "rib_right_11", "rib_right_12"
+        ],
         "C1": "vertebrae_C1",
         "C2": "vertebrae_C2",
         "C3": "vertebrae_C3",
@@ -55,6 +61,51 @@
         "femur_right": "femur_right"
     },
     "slice_parts": {
+        "肋骨": {
+            "enabled": true,
+            "model_rules": {
+                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 295}]
+            },
+            "localization": {
+                "pose": {"method": "ribs", "labels": ["ribs"]},
+                "regions": {
+                    "default": {
+                        "type": "whole_range",
+                        "target_labels": ["ribs"],
+                        "bounds": {
+                            "upper": {"labels": ["ribs"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["ribs"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                        }
+                    }
+                }
+            },
+            "slice_rules": {
+                "横状位": {
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "矢状位",
+                        "framing_policy": {"basis": "selected_region", "margin_mm": 5.0, "centering": "group", "canvas": "target"}
+                    }
+                },
+                "冠状位": {
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "矢状位",
+                        "framing_policy": {"basis": "selected_region", "margin_mm": 5.0, "centering": "group", "canvas": "target"}
+                    }
+                },
+                "矢状位": {
+                    "MPR": {
+                        "regions": ["default"],
+                        "face_extension_mm": {"top_mm": 0.0, "bottom_mm": 0.0, "front_mm": 0.0, "back_mm": 0.0, "left_mm": 0.0, "right_mm": 0.0},
+                        "localizer_plane": "冠状位",
+                        "framing_policy": {"basis": "selected_region", "margin_mm": 5.0, "centering": "group", "canvas": "target"}
+                    }
+                }
+            }
+        },
         "左肩关节带肱骨": {
             "enabled": true,
             "model_rules": {

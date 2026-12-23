@@ -656,6 +656,11 @@ class ConfigLoaderTest(unittest.TestCase):
             if "framing_policy" in rule
         ]
         self.assertCountEqual(configured, [
+            ("肋骨", plane, "MPR", {
+                "basis": "selected_region", "margin_mm": 5.0, "centering": "group", "canvas": "target",
+            })
+            for plane in ("横状位", "冠状位", "矢状位")
+        ] + [
             (part, plane, "MPR", {"basis": "selected_region", "margin_mm": 5.0, "canvas": "original"})
             for part in ("肺部", "髋骨")
             for plane in ("横状位", "冠状位", "矢状位")

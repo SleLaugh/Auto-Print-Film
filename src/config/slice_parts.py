@@ -18,7 +18,7 @@ _PLANES = {"横状位", "冠状位", "矢状位"}
 _SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
 _REGION_TYPES = {"whole_range", "spine_range", "interspace"}
 _POSE_METHODS = {
-    "brain", "lung", "hip", "spine", "knee", "shoulder",
+    "ribs", "brain", "lung", "hip", "spine", "knee", "shoulder",
     "long_bone", "paired_bone", "hand_foot", "limb_group",
 }
 _FACE_EXTENSION_FIELDS = (
@@ -356,7 +356,12 @@ def _validate_bone_selection(slice_part, pose, regions, aliases):
     """回正和排层须使用相同目标骨，关节和整肢还须遵守模型标签顺序。"""
     from src.models.enums import HAND_FOOT_LABELS, LIMB_GROUP_LABELS, LONG_BONE_LABELS, PAIRED_BONE_LABELS
 
-    if slice_part in LONG_BONE_LABELS:
+    if slice_part == "肋骨":
+        expected = {f"rib_{side}_{number}" for side in ("left", "right") for number in range(1, 13)}
+        method = "ribs"
+    elif pose["method"] == "ribs":
+        raise ValueError(f"{slice_part} 不支持肋骨定向")
+    elif slice_part in LONG_BONE_LABELS:
         expected = {LONG_BONE_LABELS[slice_part]}
         method = "long_bone"
     elif slice_part in PAIRED_BONE_LABELS:
@@ -376,16 +381,19 @@ def _validate_bone_selection(slice_part, pose, regions, aliases):
         raise ValueError(f"{slice_part} 不支持长骨选侧")
     else:
         return
-    if pose["method"] != method or pose.get("display_frame") != "anatomical":
+    if method == "ribs":
+        if pose["method"] != method or pose.get("display_frame", "source") != "source":
+            raise ValueError("肋骨需要 ribs 定向和患者原始物理坐标")
+    elif pose["method"] != method or pose.get("display_frame") != "anatomical":
         raise ValueError(f"{slice_part} 需要 {method} 和 anatomical 显示坐标")
-    kind = {"hand_foot": "手足", "limb_group": "骨群"}.get(method, "长骨")
+    kind = {"ribs": "肋骨", "hand_foot": "手足", "limb_group": "骨群"}.get(method, "长骨")
     groups = [pose["labels"]]
     for region in regions.values():
         if region["type"] != "whole_range":
             raise ValueError(f"{slice_part} 只支持整段{kind}区域")
         groups.append(region["target_labels"])
         groups.extend(boundary["labels"] for boundary in region["bounds"].values())
-        if method in {"hand_foot", "limb_group"}:
+        if method in {"hand_foot", "limb_group", "ribs"}:
             # 沿用包含半体素的解剖帧上下边界，避免丢失目标骨最远端的体素。
             for side, reduction in (("upper", "max"), ("lower", "min")):
                 boundary = region["bounds"][side]
@@ -397,6 +405,8 @@ def _validate_bone_selection(slice_part, pose, regions, aliases):
         # 关节与整肢按固定顺序解读各骨的角色，其余既有协议只核对集合。
         actual = tuple(labels) if method == "limb_group" else set(labels)
         if actual != expected:
+            if method == "ribs":
+                raise ValueError("肋骨回正和区域必须仅包含左右各 12 根肋骨")
             required = list(expected) if method == "limb_group" else sorted(expected)
             raise ValueError(f"{slice_part} 回正和区域必须仅使用同侧目标骨 {required}")
 
@@ -520,6 +530,11 @@ def _validate_slice_rule(
     """校验一个状位与切法组合引用的区域和扩展距离。"""
 
     prefix = f"{slice_part}.{plane}.{slice_type}"
+    if slice_part == "肋骨" and (
+        slice_type != "MPR" or not isinstance(rule, Mapping)
+        or rule.get("localizer_plane") != ("冠状位" if plane == "矢状位" else "矢状位")
+    ):
+        raise ValueError("肋骨仅支持 MPR，矢状位须用冠状定位图，横状位和冠状位须用矢状定位图")
     if slice_type not in _SLICE_TYPES:
         raise ValueError(f"{prefix} 包含未知切法")
     if not isinstance(rule, Mapping):

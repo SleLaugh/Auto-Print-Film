@@ -84,7 +84,7 @@ def _fixture(*, constrained=True, local_frame=False):
 @pytest.mark.parametrize("part", [part for part in SlicePartEnum if part.value != "骶骨"])
 @pytest.mark.parametrize("plane", list(PlaneTypeEnum))
 def test_default_regions_preserve_existing_plane_geometry(part, plane):
-    has_axial_frame = part is SlicePartEnum.颈椎 or part.value in SHOULDER_SLICE_PARTS
+    has_axial_frame = part in {SlicePartEnum.颈椎, SlicePartEnum.肋骨} or part.value in SHOULDER_SLICE_PARTS
     _, localization = _fixture(constrained=False, local_frame=has_axial_frame)
     request = Request("/dicom", "/output", slice_part=part)
     config = PlaneConfig(plane, 2.0, 3.0, ["骨窗"])
@@ -98,6 +98,14 @@ def test_default_regions_preserve_existing_plane_geometry(part, plane):
     assert after.region_id == "selected"
     assert after.source_labels == ["organ"]
     assert not after.region_geometry["constrained"]
+
+
+def test_rib_axial_plan_requires_explicit_pitch_frame():
+    _, localization = _fixture(constrained=False, local_frame=False)
+    request = Request("/dicom", "/output", slice_part=SlicePartEnum.肋骨)
+    config = PlaneConfig(PlaneTypeEnum.横状位, 2, 3, ["骨窗"])
+    with pytest.raises(ValueError, match="肋骨横状位 MPR 缺少斜切坐标"):
+        build_whole_range_plan_from_bbox(request, config, localization)
 
 
 def test_explicit_bounds_then_six_face_extension_are_applied_once():

@@ -14,7 +14,7 @@ MPR多平面重建与DICOM生成
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Any, List, Tuple
 
@@ -31,6 +31,7 @@ from src.models.enums import (
 )
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
+from src.reconstruction.ribs import RibSampling
 from src.reconstruction.table_removal import table_sampling_image
 from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
 from src.reconstruction.vrt_gpu import render_formal_views
@@ -242,6 +243,13 @@ class ReconstructionStage(BaseStage):
         # 与第六阶段消费相同的展平结果。脑区仍是独立切割目标，骨性支持
         # 只能在最终脑 SI 范围及计划允许的颅顶余量内取景，不通过坐标表扩展层组。
         loc_result = {**loc_result, **anatomical_analysis}
+        ribs = (
+            RibSampling(
+                image, segmentation, loc_result["coords"],
+                anatomical_analysis["anatomical_geometry"]["global_frame"]["left_right_axis"],
+            )
+            if slice_plans and request.slice_part.value == "肋骨" else None
+        )
         # 默认肺/髋正数 Fill 以选定部位计算视野，不提取完整人体支持。
         # 未配置 selected_region 的兼容计划仍可每源提取一次共用。
         body_source_support = (
@@ -382,6 +390,7 @@ class ReconstructionStage(BaseStage):
                                 ),
                                 hu_cache_session=reuse_session,
                                 localizer_intensity_cache=localizer_intensity_cache,
+                                ribs=ribs,
                                 sampling_image=sampling_image if plan["slice_type"] == "MPR" else image,
                             )
                         )
@@ -427,6 +436,7 @@ class ReconstructionStage(BaseStage):
         hu_cache_session: Any = None,
         localizer_intensity_cache: _LocalizerIntensityCache | None = None,
         sampling_image: sitk.Image | None = None,
+        ribs: RibSampling | None = None,
     ) -> Dict[str, Any]:
         """
         执行一个切片计划。
@@ -516,9 +526,12 @@ class ReconstructionStage(BaseStage):
                 extent_mm=sampling_plan.get("extent_mm"),
                 output_spacing_mm=sampling_plan.get("output_spacing_mm"),
             ) as details:
-                sampled_image = resampler.sample_slice(
-                    image if sampling_image is None else sampling_image, sampling_plan, planned_slice,
-                )
+                if ribs is not None:
+                    sampled_image = ribs.sample_slice(resampler, sampling_plan, planned_slice)
+                else:
+                    sampled_image = resampler.sample_slice(
+                        image if sampling_image is None else sampling_image, sampling_plan, planned_slice,
+                    )
                 if isinstance(sampled_image, sitk.Image):
                     details["size_xyz"] = sampled_image.GetSize()
             if (
@@ -598,7 +611,7 @@ class ReconstructionStage(BaseStage):
                 "reconstruction", "build_localizer", plan_id=plan["plan_id"],
             ) as details:
                 localizer_render = self._build_plan_localizer_render(
-                    image, plan,
+                    ribs.projection_for(plan["localizer_plane"]) if ribs is not None else image, plan,
                     localization_result=localization_result,
                     anatomical_analysis=anatomical_analysis,
                     curved_resampler=(
@@ -610,6 +623,15 @@ class ReconstructionStage(BaseStage):
                     **({"intensity_cache": localizer_intensity_cache}
                        if localizer_intensity_cache is not None else {}),
                 )
+                if ribs is not None and localizer_render is not None:
+                    view, reference = (
+                        ("lateral", "sagittal") if plan["localizer_plane"] == "矢状位" else ("frontal", "coronal")
+                    )
+                    localizer_render.background_image.SetMetaData(
+                        "0008|2111", f"Rib-only {view} maximum intensity projection. "
+                        f"Position and orientation describe the {reference} reference plane.",
+                    )
+                    localizer_render = replace(localizer_render, background_kind=f"rib_{reference}_mip")
                 details["has_localizer"] = localizer_render is not None
             DebugLog(
                 "    [重建性能] Localizer生成完成: "

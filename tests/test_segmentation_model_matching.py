@@ -31,7 +31,7 @@ class SegmentationModelMatchingTest(unittest.TestCase):
 
     def test_enabled_ct_parts_use_their_primary_model_across_the_entire_range(self):
         primary = {
-            "颅脑": 901, "颈椎": 292, "胸椎": 292, "腰椎": 292, "胸腰椎": 292, "全脊柱": 292,
+            "肋骨": 295, "颅脑": 901, "颈椎": 292, "胸椎": 292, "腰椎": 292, "胸腰椎": 292, "全脊柱": 292,
             "髋骨": 902, "肺部": 903, "左膝关节": 953, "右膝关节": 953,
             "左肱骨": 931, "右肱骨": 931, "左股骨": 936, "右股骨": 936,
             "左尺桡骨": 952, "右尺桡骨": 952, "左胫腓骨": 948, "右胫腓骨": 948,

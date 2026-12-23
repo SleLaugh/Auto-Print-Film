@@ -8,6 +8,7 @@ from enum import Enum
 
 class SlicePartEnum(Enum):
     """切割部位枚举。"""
+    肋骨 = "肋骨"
     颅脑 = "颅脑"
     颈椎 = "颈椎"
     胸椎 = "胸椎"

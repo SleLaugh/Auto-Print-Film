@@ -309,7 +309,7 @@ class AnatomicalAnalysisStage(LocalizationOperations):
                 label_indices_zyx=(
                     {name: label_regions[name].indices_zyx for name in pose_labels}
                     if pose_method in {
-                        "spine", "knee", "shoulder", "long_bone", "paired_bone", "hand_foot", "limb_group",
+                        "ribs", "spine", "knee", "shoulder", "long_bone", "paired_bone", "hand_foot", "limb_group",
                     } else None
                 ),
                 shoulder_axial_mpr=pose_method == "shoulder" and any(
@@ -322,6 +322,14 @@ class AnatomicalAnalysisStage(LocalizationOperations):
                 lung_pose_support_mask=lung_pose_support_mask,
                 lung_pose_support_labels=lung_pose_support_labels,
             )
+        if pose_method == "ribs":
+            missing = sorted(set(self._resolve_alias_list(pose_config["labels"])) - set(pose_labels))
+            anatomical_diagnostics["missing_labels"] = missing
+            if missing:
+                warning = "下列肋骨无分割体素，仅覆盖可见肋骨：" + "、".join(missing)
+                anatomical_geometry.global_frame.warnings.append(warning)
+                anatomical_geometry.local_frames["axial_mpr"].warnings.append(warning)
+            DebugLog(f"  肋骨统一倾角: {anatomical_diagnostics['pitch']['angle_degrees']:.2f}°")
         if pose_method in {"long_bone", "paired_bone", "hand_foot", "limb_group"}:
             anatomical_diagnostics.update(correction_result.get("shaft_selection", {}))
             if anatomical_diagnostics.get("side_source") == "request_only":

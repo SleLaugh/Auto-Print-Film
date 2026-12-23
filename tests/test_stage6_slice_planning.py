@@ -2515,6 +2515,7 @@ class Stage6SlicePlanningTest(unittest.TestCase):
         ]
 
         self.assertEqual(set(whole_range_slice_parts), {
+            "肋骨",
             "左肱骨", "右肱骨", "左股骨", "右股骨",
             "左尺桡骨", "右尺桡骨", "左胫腓骨", "右胫腓骨",
             "左手", "右手", "左足", "右足",

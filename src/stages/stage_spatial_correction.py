@@ -133,12 +133,16 @@ class SpatialCorrectionStage(LocalizationOperations):
         }
 
     @staticmethod
-    def _resolve_selected_knee_landmarks(label_regions, resolved_pose_config, resolved_cut_configs):
-        """按选侧索引收窄本次回正、取景及上下界，返回未入选的辅助骨名。"""
+    def _resolve_optional_labels(label_regions, resolved_pose_config, resolved_cut_configs):
+        """肋骨按可见标签排片，膝仅允许缺辅助骨。同步本次回正、取景与上下界。"""
+        is_ribs = resolved_pose_config["method"] == "ribs"
+        candidates = label_regions if is_ribs else ("patella", "fibula")
         omitted = {
-            name for name in ("patella", "fibula")
+            name for name in candidates
             if name in label_regions and not label_regions[name].indices_zyx.size
         }
+        if is_ribs and len(omitted) == len(label_regions):
+            raise ValueError("分割中未找到任何肋骨体素")
         if omitted:
             label_lists = [resolved_pose_config["labels"]]
             for region in resolved_cut_configs.get("whole_range", {}).get("regions", {}).values():
@@ -295,8 +299,8 @@ class SpatialCorrectionStage(LocalizationOperations):
                 seg_array,
                 label_targets,
             )
-            if resolved_pose_config["method"] == "knee":
-                omitted = self._resolve_selected_knee_landmarks(
+            if pose_method in {"knee", "ribs"}:
+                omitted = self._resolve_optional_labels(
                     label_regions, resolved_pose_config, resolved_cut_configs,
                 )
                 for name in omitted:

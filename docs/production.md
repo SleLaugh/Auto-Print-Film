@@ -90,37 +90,54 @@ tar -xzf AutoPrintFilm-linux-x64.tar.gz -C /home/peng/03_data/production && \
 
 ## 4. 更新 Worker 并保存服务配置
 
-当前 Worker 的 `ExecutablePath` 必填，指向服务账号可执行的 AutoPrintFilm 程序。初始化会检查字段非空且文件存在；启动时直接向该程序传递切片参数。只配置旧的 Python 路径和主脚本会导致初始化失败。
-
-按实际程序位置合并服务配置中的 `ExecutablePath`。例如：
+当前 Worker 从 `appsettings.json` 读取 `SliceServer.RelativePath`，相对 Worker 工作目录拼出可执行文件路径 `ExecutablePath`，初始化时检查文件存在。保留同一节的其他配置。若程序在工作目录下的 `AutoSliceServer` 子目录内，对应配置如下。
 
 ```json
 {
-  "ExecutablePath": "/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm"
+  "SliceServer": {
+    "RelativePath": "AutoSliceServer/AutoPrintFilm"
+  }
 }
 ```
 
-若按上一节示例安装到 `/home/peng/03_data/production/AutoPrintFilm`，则填
-`/home/peng/03_data/production/AutoPrintFilm/AutoPrintFilm`。
-当前服务已能直接运行程序，升级应用时不需要重复改造 Worker。只有旧 Worker 尚未支持
-`ExecutablePath` 时，才需先更新源码并重新编译发布。在具备 **.NET 6 SDK** 和项目引用
+在具备 **.NET 6 SDK** 和项目引用
 依赖的构建机器中，进入服务端源码根目录执行：
 
 ```bash
 dotnet --list-sdks
-test ! -e dist/AISliceDicomService && \
+test ! -e dist/SliceDicomService && \
 dotnet publish \
-  Apps/ElincloudAISliceServer.AISliceDicomService/ElincloudAISliceServer.AISliceDicomService.csproj \
+  Apps/ElincloudSliceServer.SliceDicomService/ElincloudSliceServer.SliceDicomService.csproj \
   -c Release -r linux-x64 --self-contained false \
-  -o dist/AISliceDicomService
+  -o dist/SliceDicomService
 ```
 
 按实际 Worker 的安装位置发布产物，保留旧二进制供回退。Worker 源码及构建、发布流程由服务端项目单独维护。
 
-Worker 从数据库 **`AIDicomSliceConfig.AIDicomSlice`** 读取完整配置 JSON。先备份原对象，再合并 `ExecutablePath`，保留 `SliceRuleConfigInfos`、`MaxConcurrentCount` 及其他原有字段。上面的小 JSON 只示意要合并的字段。窗位 `WindowPresets` 和部位映射 `BodyPartMappings` 由 Worker 按医院代码从 `AIDicomSlicePresetConfig.AIDicomSlicePreset` 读取。
+Worker 从 `DicomSliceConfig.DicomSlice` 读取切割规则和并发配置，按医院代码从 `DicomSlicePresetConfig.DicomSlicePreset` 读取窗位 `WindowPresets` 和部位映射 `BodyPartMappings`。修改前备份完整对象，保留其他字段。
 
-服务端的 [CT 默认切割规则](superpowers/architecture/2026-07-08-状位配置请求设计.md#服务端默认切割规则)包含四肢横状位 VRT、MPR（56 条）及上腹部、下腹部、全腹部横、冠、矢状位 MPR（9 条），区域均为 `Default`。
-`Initialize()` 只在规则列表为空时填入默认值。已有非空配置不会自动更新，上线时按检查类型、切割部位、状位和切法合并缺少的组合，保留其他配置，再按业务建立相应切片方案、窗位或渲染方式和输出参数。
+**宽泛 Tag 升级顺序**
+
+1. 先确认 AutoPrintFilm 的 `--help` 列出 `--is_broad_tag`。新版 Worker 会显式传入 `true` 或 `false`，旧版 Python 程序无法解析该参数。
+2. 在已经完成 `FilmSliceRecord` 更名的每个医院业务库执行数据库项目的 `20261223_01 FilmSliceRecord 增加IsBroadTag.sql`。在 `ElinCloudBasic` 执行 `20261223_02 Proc_CreateHospitalDB 更新.sql`，用于以后新建医院库。两个脚本都在 `ElincloudScript/Sql Server/2026/12月/`。
+3. 更新 Web、切割 Worker 和 PC 客户端后，再到本院“部位映射配置”勾选宽泛 Tag。旧客户端保存窗位时也会重写映射，可能丢失该标记。旧配置和已存在的任务默认使用专项模型。用同部位两条对照核对[任务标记和命令行](superpowers/architecture/2026-12-23-四肢统一分割与部位筛选设计.md#服务端任务如何保留宽泛标记)，宽泛模型未配置时仍使用专项。
+
+### CT 默认切割规则
+
+服务端的 [CT 默认切割规则](superpowers/architecture/2026-07-08-状位配置请求设计.md#服务端默认切割规则)包含四肢横状位 VRT、MPR（56 条）、上腹部、下腹部、全腹部三状位 MPR（9 条）及肋骨三状位 MPR（3 条），区域均为 `Default`。
+
+`CommonBL.GetDicomSliceConfigInfo()` 按配置记录和规则列表的状态处理。
+
+| 数据库状态 | 读取结果 |
+| --- | --- |
+| 没有 `DicomSliceConfig` 记录 | 直接返回新配置对象，规则列表为空，不调用 `Initialize()`。 |
+| 有记录，反序列化后的 `SliceRuleConfigInfos` 为 `null` 或空列表 | `Initialize()` 在内存中填入默认规则，读取本身不写回数据库。 |
+| 有记录且规则列表非空 | 保留现有规则，更新程序不会自动追加新组合。 |
+
+现场启用肋骨时，检查 CT、`肋骨`、横状位／冠状位／矢状位、`MPR` 的三个组合及 `Default` 区域。若缺少组合，保留已有配置并补齐缺项。自动出片还需核对本院部位映射、已启用的切片方案、窗位与输出参数。
+
+### 腹部部位映射
+
 腹部请求名必须为 `上腹部`、`下腹部`、`全腹部`，不使用 `上腹`、`下腹`、`全腹`。
 
 还需在医院的预设配置 `BodyPartMappings` 中将实际 DICOM `BodyPartExamined` 值映射为

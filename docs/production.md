@@ -116,11 +116,44 @@ dotnet publish \
 
 Worker 从 `DicomSliceConfig.DicomSlice` 读取切割规则和并发配置，按医院代码从 `DicomSlicePresetConfig.DicomSlicePreset` 读取窗位 `WindowPresets` 和部位映射 `BodyPartMappings`。修改前备份完整对象，保留其他字段。
 
-**宽泛 Tag 升级顺序**
+### 宽泛 Tag 升级顺序
 
-1. 先确认 AutoPrintFilm 的 `--help` 列出 `--is_broad_tag`。新版 Worker 会显式传入 `true` 或 `false`，旧版 Python 程序无法解析该参数。
-2. 在已经完成 `FilmSliceRecord` 更名的每个医院业务库执行数据库项目的 `20261223_01 FilmSliceRecord 增加IsBroadTag.sql`。在 `ElinCloudBasic` 执行 `20261223_02 Proc_CreateHospitalDB 更新.sql`，用于以后新建医院库。两个脚本都在 `ElincloudScript/Sql Server/2026/12月/`。
-3. 更新 Web、切割 Worker 和 PC 客户端后，再到本院“部位映射配置”勾选宽泛 Tag。旧客户端保存窗位时也会重写映射，可能丢失该标记。旧配置和已存在的任务默认使用专项模型。用同部位两条对照核对[任务标记和命令行](superpowers/architecture/2026-12-23-四肢统一分割与部位筛选设计.md#服务端任务如何保留宽泛标记)，宽泛模型未配置时仍使用专项。
+2026-12-23 已提交下列版本。数据库升级和任务联调仅在隔离环境验证，未发布到现场。
+
+1. 更新 AutoPrintFilm 程序和部位配置（Git `93fc210`），确认 `--help` 列出 `--is_broad_tag`。新版 Worker 会显式传入 `true` 或 `false`，旧版 Python 程序无法解析该参数。
+2. 使用数据库项目 SVN `r25197` 中的升级脚本。在已经完成 `FilmSliceRecord` 更名的每个医院业务库执行 `20261223_01 FilmSliceRecord 增加IsBroadTag.sql`。在 `ElinCloudBasic` 执行 `20261223_02 Proc_CreateHospitalDB 更新.sql`，用于以后新建医院库。两个脚本都在 `ElincloudScript/Sql Server/2026/12月/`。
+3. 更新 Web 和切割 Worker（SVN `r25198`）、PC 客户端（SVN `r25199`）后，再到本院“部位映射配置”逐条勾选。PC 从 `r25201` 起将“是否宽泛 Tag”更名为“是否宽泛部位”。旧客户端保存窗位时也会重写映射，可能丢失该标记。旧配置和升级前已存在的任务默认使用专项模型。
+
+验收时用同一检查部位的两条对照，分别勾选和取消勾选，核对[新任务的标记和命令行](superpowers/architecture/2026-12-23-四肢统一分割与部位筛选设计.md#服务端任务如何保留宽泛标记)。再核对 Python 实际选中的模型。宽泛配置留空时，两条路径应使用同一专项模型。
+
+同期服务端 SVN `r25200` 补充了 [CT 默认切割规则](#ct-默认切割规则)，不改变宽泛标记。Git `77ef9ba` 收录了本次跨项目接入说明和验证记录。
+
+服务端从 `r25203` 起在部位映射为空时补入的默认对照中新增 `LUNG → 肺`，并将 `EXTREMITY` 从“骨盆”改为“四肢”。这些默认对照均未勾选宽泛部位。已有非空对照不会自动更新，升级时按医院实际配置核对。
+
+### 多检查部位升级顺序
+
+先更新数据库（SVN `r25204`），再更新服务端（`r25205`）和 PC 客户端（`r25206`）。升级脚本位于数据库项目 `ElincloudScript/Sql Server/2026/12月/`。
+
+多选功能启用前，核对医院的 Tag 对照、旧方案和旧模板是否曾把半角竖线当作名称的一部分。下面的只读查询仅用于首次启用多选之前，启用之后正常多选记录也会包含分隔符。预设配置中的 `BodyPartMappings` 需按医院分别核对。若单个旧名称含半角竖线，先确认原名和关联配置再处理，不能直接当作多个部位启用。全角竖线仍属于名称。
+
+```sql
+SELECT HospitalID, ID, Name, StudyPartName FROM dbo.SlicePlanConfig
+WHERE CHARINDEX('|', StudyPartName COLLATE Latin1_General_100_BIN2) > 0;
+SELECT HospitalID, ID, Name, StudyPartName FROM dbo.LayoutTemplate
+WHERE CHARINDEX('|', StudyPartName COLLATE Latin1_General_100_BIN2) > 0;
+```
+
+1. 在每个医院业务库依次执行 `20261223_03 SlicePlanConfig 扩展检查部位.sql` 和 `20261223_04 LayoutTemplate 扩展检查部位.sql`。脚本调用已有的 `dbo.ModifyColumnAndDescription`，将两列 `StudyPartName` 扩为 `VARCHAR(MAX)`，保留非空约束和空字符串默认值。旧单值无需回填。
+2. 在 `ElinCloudBasic` 执行 `20261223_05 Proc_CreateHospitalDB 更新.sql`。该版本包含当天 `_02` 的宽泛标记，后续新建医院库使用新列宽。切割任务仍只记录实际命中的单个检查部位。
+3. 更新服务端 Web、切割 Worker 和 PC 客户端后，再保存多选方案。同步更新胶片工作站，核对多部位模板名称旁的适用部位及切换取图。旧版 Worker 按整个字符串比较，会漏掉多值方案。此项功能不改变 Python 入参。
+
+核对[方案及模板的适用范围](superpowers/architecture/2026-07-08-状位配置请求设计.md#跨检查部位共用切割方案和模板)。例如把同一条颈椎方案用于“椎”和“颈椎”，分别从两个入口建任务，核对相同的方案 ID、相同的模板 ID 及各自序列的成片。
+
+升级保留原有方案、模板和历史结果。两套配置的 ID 不同，即使参数相同也不会自动合并。需要共用时先核对输出参数和格子绑定，选定保留的方案与模板。有同名冲突时先给旧副本改名。检查待派发和执行中任务的 `SliceConfigIDs`。任务创建后不会自动改绑到新的共用方案。停用旧方案前应等待相关任务完成，包括报告回收和结果入库。
+
+同一医院库如果有多个 Web 进程提供配置写入，避免同时修改关联方案和模板。配置保存的并发保护仅覆盖同一进程。
+
+用升级前已经完成的序列验证打印列表、默认模板和格子内容。历史结果仍按原方案 ID 关联，保留结果记录不保证它原先的模板仍在当前部位的候选列表内。调整部位前后分别核对旧序列，避免仅用新建任务验收。
 
 ### CT 默认切割规则
 
@@ -141,8 +174,8 @@ Worker 从 `DicomSliceConfig.DicomSlice` 读取切割规则和并发配置，按
 腹部请求名必须为 `上腹部`、`下腹部`、`全腹部`，不使用 `上腹`、`下腹`、`全腹`。
 
 还需在医院的预设配置 `BodyPartMappings` 中将实际 DICOM `BodyPartExamined` 值映射为
-业务 `StudyPartName`；当前默认映射没有 `ABDOMEN`。腹部切片方案的 `StudyPartName`
-必须与映射结果一致，且 CT 类型和扫描层厚符合该方案，再把 `SlicePartName` 配为
+业务 `StudyPartName`。当前默认映射没有 `ABDOMEN`。在腹部切片方案中选中映射后的完整检查部位，
+确认 CT 类型和扫描层厚符合该方案，再把 `SlicePartName` 配为
 `上腹部`、`下腹部` 或 `全腹部`。全腹部范围为肝脏上界至双股骨较高上界（股骨头上界近似），
 不包含下腹部的肾上方 `30 mm` 规则。例如来源值为 `ABDOMEN`、医院名称为 `腹部` 时，映射项为：
 

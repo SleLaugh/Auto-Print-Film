@@ -208,6 +208,58 @@ def _validate_part_config(
             raise ValueError(f"已启用切割部位缺少定位区域或切法规则: {slice_part}")
 
 
+_MODEL_FIELDS = {"model_id", "configuration", "fold", "plans", "input_orientation"}
+
+
+def _validate_model_settings(mapping: Mapping[str, Any], path: str) -> None:
+    """默认模型和宽泛模型分别校验，不能从另一模型补齐 ID 或推理参数。"""
+
+    model_id = mapping.get("model_id")
+    if isinstance(model_id, bool) or not isinstance(model_id, int) or model_id <= 0:
+        raise ValueError(f"{path}.model_id 必须是正整数")
+    # 两个名称都用于拼接 nnUNet 训练结果目录。
+    for key, description in (("plans", "训练计划名称"), ("configuration", "网络配置名称")):
+        if key not in mapping:
+            continue
+        name = mapping[key]
+        if (not isinstance(name, str) or not name.strip() or name != name.strip()
+                or any(value in name for value in ("/", "\\", "\x00", "__"))
+                or name in {".", ".."}):
+            raise ValueError(f"{path}.{key} 必须是有效的{description}")
+    if "fold" in mapping:
+        fold = mapping["fold"]
+        if not (isinstance(fold, (int, str)) and not isinstance(fold, bool)
+                and (fold == "all" or (str(fold).isascii() and str(fold).isdigit()))):
+            raise ValueError(f"{path}.fold 必须是非负整数、数字字符串或 all")
+    if "input_orientation" in mapping:
+        orientation = mapping["input_orientation"]
+        if not isinstance(orientation, str) or orientation not in {"RAS", "LPS"}:
+            raise ValueError(f"{path}.input_orientation 仅支持 RAS/LPS")
+
+
+def _validate_rule_models(rule: Mapping[str, Any], path: str) -> None:
+    """每个区间需要专项模型。旧规则平铺的参数仅作为专项，禁止新旧写法混用。"""
+
+    fields = {"scan_thickness_range_mm", "broad_model"}
+    if "model_id" in rule and "specific_model" not in rule:
+        _reject_unknown_fields(rule, fields | _MODEL_FIELDS, path)
+        _validate_model_settings(rule, path)
+    else:
+        _reject_unknown_fields(rule, fields | {"specific_model"}, path)
+        specific = rule.get("specific_model")
+        if not isinstance(specific, Mapping):
+            raise ValueError(f"{path}.specific_model 必须是对象")
+        _reject_unknown_fields(specific, _MODEL_FIELDS, f"{path}.specific_model")
+        _validate_model_settings(specific, f"{path}.specific_model")
+
+    broad = rule.get("broad_model")
+    if broad is not None:
+        if not isinstance(broad, Mapping):
+            raise ValueError(f"{path}.broad_model 必须是对象或 null")
+        _reject_unknown_fields(broad, _MODEL_FIELDS, f"{path}.broad_model")
+        _validate_model_settings(broad, f"{path}.broad_model")
+
+
 def _validate_model_mappings(
     slice_part: str,
     study_type: Any,
@@ -224,16 +276,12 @@ def _validate_model_mappings(
     for mapping in mappings:
         if not isinstance(mapping, Mapping):
             raise ValueError(f"{slice_part}.{study_type} 的模型规则项必须是对象")
-        _reject_unknown_fields(
-            mapping,
-            {"scan_thickness_range_mm", "model_id", "configuration", "fold", "plans", "input_orientation"},
-            f"{slice_part}.{study_type}.model_rules",
-        )
         thickness_range = mapping.get("scan_thickness_range_mm")
         if not isinstance(thickness_range, Mapping):
             raise ValueError(
                 f"{slice_part}.{study_type} 模型规则缺少 scan_thickness_range_mm"
             )
+        _validate_rule_models(mapping, f"{slice_part}.{study_type}.model_rules")
         _reject_unknown_fields(
             thickness_range,
             {"min", "max"},
@@ -249,19 +297,6 @@ def _validate_model_mappings(
         )
         if minimum > maximum:
             raise ValueError(f"{slice_part}.{study_type} 扫描厚度下限不能大于上限")
-        model_id = mapping.get("model_id")
-        if isinstance(model_id, bool) or not isinstance(model_id, int) or model_id <= 0:
-            raise ValueError(f"{slice_part}.{study_type}.model_id 必须是正整数")
-        if "plans" in mapping:
-            plans = mapping["plans"]
-            if (not isinstance(plans, str) or not plans.strip() or plans != plans.strip()
-                    or any(value in plans for value in ("/", "\\", "\x00", "__"))
-                    or plans in {".", ".."}):
-                raise ValueError(f"{slice_part}.{study_type}.plans 必须是有效的训练计划名称")
-        if "input_orientation" in mapping:
-            orientation = mapping["input_orientation"]
-            if not isinstance(orientation, str) or orientation not in {"RAS", "LPS"}:
-                raise ValueError(f"{slice_part}.{study_type}.input_orientation 仅支持 RAS/LPS")
         parsed_ranges.append((minimum, maximum))
 
     for index, current in enumerate(parsed_ranges):
@@ -710,6 +745,39 @@ def model_mappings_for(
             f"未找到模型规则: slice_part={slice_part}, study_type={study_type}"
         )
     return mappings
+
+
+def match_model_rule(
+    config: Mapping[str, Any],
+    slice_part: str,
+    study_type: str,
+    scan_thickness: float,
+    *,
+    is_broad_tag: bool = False,
+) -> Dict[str, Any]:
+    """先匹配唯一层厚区间。仅宽泛请求且该区间已配置宽泛模型时切换。"""
+
+    if not isinstance(is_broad_tag, bool):
+        raise ValueError("IsBroadTag 必须是布尔值")
+    scan_thickness = _non_negative_finite_number(scan_thickness, "ScanThickness")
+    mappings = model_mappings_for(config, slice_part, study_type)
+    # 防止直接注入或运行前修改配置后，重叠区间被按顺序误选。
+    _validate_model_mappings(slice_part, study_type, mappings)
+    for mapping in mappings:
+        bounds = mapping["scan_thickness_range_mm"]
+        if bounds["min"] <= scan_thickness <= bounds["max"]:
+            # 校验已经排除了空对象。仅缺省或 null 回到本区间专项模型。
+            broad = mapping.get("broad_model")
+            settings = broad if is_broad_tag and broad is not None else mapping.get("specific_model", mapping)
+            return {
+                **{key: value for key, value in settings.items() if key in _MODEL_FIELDS},
+                "scan_thickness_range_mm": dict(bounds),
+            }
+
+    raise ValueError(
+        "未找到匹配的扫描厚度模型: "
+        f"slice_part={slice_part}, study_type={study_type}, ScanThickness={scan_thickness}mm"
+    )
 
 
 def slice_rules_for(

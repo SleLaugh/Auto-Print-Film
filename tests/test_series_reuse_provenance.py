@@ -254,3 +254,46 @@ def test_session_initialization_failure_never_pairs_old_seg_with_rebuilt_raw(lun
     assert "series_reuse_session" not in response.context.metadata
     assert len(inference_calls) == 2
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("first_broad", [False, True])
+def test_tag_route_separates_snapshots_and_reuses_the_selected_model(lung_reuse_case, first_broad):
+    """仅在合成病例中给同一部位加第二个模型，隔离验证缓存，不依赖真实权重。"""
+    parent, inference_calls = lung_reuse_case
+    pipeline = _pipeline()
+    rule = pipeline.config.slice_part_config["slice_parts"]["肺部"]["model_rules"]["CT"][0]
+    specific_id = rule["specific_model"]["model_id"]
+    rule["broad_model"] = {"model_id": 12345}
+    sessions = []
+    for name, broad in [("A", first_broad), ("B", not first_broad), ("C", first_broad)]:
+        request = _request(parent, name)
+        request.is_broad_tag = broad
+        result = pipeline.run(request)
+        assert result.success, result.errors
+        session = result.context.metadata["series_reuse_session"]
+        sessions.append(session)
+        assert result.context.get_result("segmentation")["model"]["model_id"] == (
+            12345 if broad else specific_id
+        )
+    first, other, repeat = sessions
+    assert not other.hit and not other.segmentation_hit
+    assert first.segmentation_key != other.segmentation_key
+    assert first.processing_key != other.processing_key
+    assert repeat.hit and repeat.processing_key == first.processing_key
+    expected = [12345, specific_id] if first_broad else [specific_id, 12345]
+    assert [call["dataset_id"] for call in inference_calls] == expected
+
+
+def test_no_broad_model_reuses_specific_snapshot(lung_reuse_case):
+    """同一切割部位回落到相同模型时，入口标记不能阻断完整方案复用。"""
+    parent, inference_calls = lung_reuse_case
+    pipeline = _pipeline()
+    first = pipeline.run(_request(parent, "A"))
+    assert first.success, first.errors
+    incoming = _request(parent, "B")
+    incoming.is_broad_tag = True
+    second = pipeline.run(incoming)
+    assert second.success, second.errors
+    assert second.context.metadata["series_reuse_session"].hit
+    assert len(inference_calls) == 1
+    assert second.context.get_result("segmentation")["model"] == first.context.get_result("segmentation")["model"]

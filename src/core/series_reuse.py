@@ -169,9 +169,7 @@ class SeriesReuseSession:
         self.raw_generation = _generation(self.raw_path)
         self.identity = get_volume_identity(self.raw_path, self.root / "series_reuse" / "volume.json")
         request = context.request
-        model = segmentation_stage._match_model(
-            request.slice_part.value, request.study_type.value, request.scan_thickness,
-        )
+        model = segmentation_stage.match_request_model(request)
         options = asdict(config.nnunet)
         self._config = config
         self._model = model

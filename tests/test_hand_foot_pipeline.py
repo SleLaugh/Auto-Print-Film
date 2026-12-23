@@ -15,7 +15,8 @@ from tests.test_hand_foot_frame import _bones
 from tests.test_series_reuse_end_to_end import _pipeline, _prepare_series
 
 
-def _case(tmp_path, monkeypatch, part, *, missing=False, staggered_feet=False, seg=None):
+def _case(tmp_path, monkeypatch, part, *, missing=False, staggered_feet=False, seg=None,
+          broad_model_id=None):
     if seg is None:
         seg = _bones(part)
     labels = sitk.GetArrayFromImage(seg)
@@ -42,16 +43,24 @@ def _case(tmp_path, monkeypatch, part, *, missing=False, staggered_feet=False, s
 
     def infer(stage, **options):
         calls.append(options["dataset_id"])
-        predicted = sitk.GetImageFromArray(labels)
+        # 模拟统一模型的足部编号，并在足外额外标出一小块胫骨。
+        is_broad = options["dataset_id"] == broad_model_id
+        values = labels
+        if is_broad:
+            values = np.where(labels, labels + 16, 0).astype(np.uint8)
+            values[-3:, :4, :4] = 15
+        predicted = sitk.GetImageFromArray(values)
         predicted.CopyInformation(sitk.ReadImage(str(options["input_path"])))
         path = Path(options["output_path"])
         sitk.WriteImage(predicted, str(path))
-        mapping = dict(zip(HAND_FOOT_LABELS[part], (1, 2, 3)))
+        mapping = dict(zip(HAND_FOOT_LABELS[part], (17, 18, 19) if is_broad else (1, 2, 3)))
+        if is_broad:
+            mapping["tibia"] = 15
         (path.parent / "dataset.json").write_text(json.dumps({"labels": {"background": 0, **mapping}}))
 
     monkeypatch.setattr(SegmentationStage, "_run_nnunet_inference", infer)
 
-    def run(name, kinds, fill=80, count=None):
+    def run(name, kinds, fill=80, count=None, *, broad=False):
         configs = {
             "MPR": dict(SliceThickness=3, SliceSpacing=3, WindowPresets=["骨窗"]),
             "VRT": dict(SliceImageCount=4, RenderMode="骨骼灰度"),
@@ -61,13 +70,20 @@ def _case(tmp_path, monkeypatch, part, *, missing=False, staggered_feet=False, s
         output = root / name
         request = Request(
             str(root / "dicom"), str(output), slice_part=SlicePartEnum(part),
-            cache_dir=str(root / "cache"), scan_thickness=1.3,
+            cache_dir=str(root / "cache"), scan_thickness=1.3, is_broad_tag=broad,
             plane_configs=[PlaneConfig.from_dict(dict(
                 Plane="横状位", SliceType=k, FillPercent=fill, **configs[k],
             )) for k in kinds],
         )
-        result = _pipeline(enabled=False).run(request)
-        assert len(calls) == 1
+        pipeline = _pipeline(enabled=False)
+        if broad_model_id is not None:
+            rule = pipeline.config.slice_part_config["slice_parts"][part]["model_rules"]["CT"][0]
+            rule["broad_model"] = {"model_id": broad_model_id}
+        result = pipeline.run(request)
+        if broad_model_id is None:
+            assert len(calls) == 1
+        else:
+            assert calls == ([955, broad_model_id] if broad else [955])
         report = json.loads((output / "report.json").read_text(encoding="utf-8"))
         if missing:
             assert not result.success and not report["Success"] and report["PlaneList"] == []
@@ -137,6 +153,17 @@ def test_storage_axis_permutation_preserves_axial_dicom_sampling(tmp_path, monke
         # 手的标准切面接近两个细轴；斜摆足也应保留 CT 原有的细网格。
         expected = (0.8, 0.9) if part.endswith("手") else (0.85, 0.85)
         np.testing.assert_allclose(original[1].PixelSpacing, expected, atol=0.02)
+
+
+def test_left_foot_broad_labels_and_extra_tibia_keep_the_same_requested_dicom(tmp_path, monkeypatch):
+    run = _case(tmp_path, monkeypatch, "左足", broad_model_id=12345)
+    foot = run("foot", ["MPR", "VRT"], count=8)
+    extr = run("extr", ["MPR", "VRT"], count=8, broad=True)
+    assert foot.keys() == extr.keys()
+    assert len(foot) == 8 + 4 + 1 + 2  # MPR、VRT 正式片、多帧预览和两张定位图。
+    for name, ds in foot.items():
+        np.testing.assert_array_equal(ds.pixel_array, extr[name].pixel_array)
+        assert ds.SOPInstanceUID != extr[name].SOPInstanceUID
 
 
 def test_missing_toes_returns_empty_failure_report(tmp_path, monkeypatch):

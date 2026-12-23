@@ -67,7 +67,11 @@ def test_production_parts_keep_models_pose_and_capabilities(migrated_config, par
     assert migrated["enabled"] == legacy["enabled"]
     # 当前路由保留原主模型及推理参数，各层厚共用同一主模型。
     assert migrated["model_rules"] == {
-        study: [{**rules[0], "scan_thickness_range_mm": {"min": 0.1, "max": 5.0}}]
+        study: [{
+            "scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
+            "specific_model": {k: v for k, v in rules[0].items() if k != "scan_thickness_range_mm"},
+            "broad_model": None,
+        }]
         for study, rules in legacy["model_rules"].items()
     }
     assert set(migrated["slice_rules"]) == set(legacy["slice_rules"])

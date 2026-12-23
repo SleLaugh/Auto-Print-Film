@@ -19,8 +19,8 @@ def _model_config(overrides):
     config = load_slice_part_config()
     config["slice_parts"]["腰椎"]["model_rules"]["CT"][0] = {
         "scan_thickness_range_mm": {"min": 0.0, "max": 1.5},
-        "model_id": 29222,
-        **overrides,
+        "specific_model": {"model_id": 29222, **overrides},
+        "broad_model": None,
     }
     return config
 
@@ -81,7 +81,7 @@ def test_lumbar_custom_model_uses_own_plans_and_cache_on_retry(tmp_path):
 @pytest.mark.parametrize("plans", [None, 12, "", " ", " ../other", "../other", "a\\b", "a__b"])
 def test_model_rules_reject_invalid_plans_names(plans):
     config = load_slice_part_config()
-    config["slice_parts"]["腰椎"]["model_rules"]["CT"][0]["plans"] = plans
+    config["slice_parts"]["腰椎"]["model_rules"]["CT"][0]["specific_model"]["plans"] = plans
     with pytest.raises(ValueError, match="plans"):
         validate_slice_part_config(config)
     with pytest.raises(ValueError, match="plans"):

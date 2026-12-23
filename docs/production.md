@@ -119,12 +119,9 @@ dotnet publish \
 
 Worker 从数据库 **`AIDicomSliceConfig.AIDicomSlice`** 读取完整配置 JSON。先备份原对象，再合并 `ExecutablePath`，保留 `SliceRuleConfigInfos`、`MaxConcurrentCount` 及其他原有字段。上面的小 JSON 只示意要合并的字段。窗位 `WindowPresets` 和部位映射 `BodyPartMappings` 由 Worker 按医院代码从 `AIDicomSlicePresetConfig.AIDicomSlicePreset` 读取。
 
-腹部的服务端默认规则已增加 CT × 上腹部/下腹部/全腹部 × 横/冠/矢状位 × MPR，
-区域均为 `Default`。`Initialize()` 仅在 `SliceRuleConfigInfos` 为空时写默认值；
-已有数据库配置不会因更新代码自动增加这九条规则。已接入上下腹部的实例还需追加
-全腹部的三条规则；上线时在原完整配置中合并缺少的组合，
-并按业务建立相应切片方案、窗位和输出参数，保留其他部位配置。Python 协议名称必须为
-`上腹部`、`下腹部`、`全腹部`，不使用 `上腹`、`下腹`、`全腹` 作为请求值。
+服务端的 [CT 默认切割规则](superpowers/architecture/2026-07-08-状位配置请求设计.md#服务端默认切割规则)包含四肢横状位 VRT、MPR（56 条）及上腹部、下腹部、全腹部横、冠、矢状位 MPR（9 条），区域均为 `Default`。
+`Initialize()` 只在规则列表为空时填入默认值。已有非空配置不会自动更新，上线时按检查类型、切割部位、状位和切法合并缺少的组合，保留其他配置，再按业务建立相应切片方案、窗位或渲染方式和输出参数。
+腹部请求名必须为 `上腹部`、`下腹部`、`全腹部`，不使用 `上腹`、`下腹`、`全腹`。
 
 还需在医院的预设配置 `BodyPartMappings` 中将实际 DICOM `BodyPartExamined` 值映射为
 业务 `StudyPartName`；当前默认映射没有 `ABDOMEN`。腹部切片方案的 `StudyPartName`
@@ -353,9 +350,9 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 }
 ```
 
-`slice_part_config.json` 中命中的 `model_rules` 按字段覆盖这些默认值：
+`slice_part_config.json` 的每条层厚规则把原有模型参数放入 `specific_model`，`broad_model` 初始为 `null`。仅当本次宽泛标记为真且有对应宽泛模型时才切换。旧版平铺参数由新程序按专项读取，使用新结构前须先更新程序。两个模型各自覆盖全局默认值。
 `configuration` 覆盖 `_configuration`，`fold` 覆盖 `_fold`，`plans` 覆盖 `_plans`。
-省略某个字段就继承对应默认值；只填写 `model_id` 和层厚区间时，三个字段全部继承。
+省略某个字段就继承对应默认值；模型对象中只填写 `model_id` 时，三个字段全部继承。
 自定义字段须与该模型的训练结果一致；`fold: "all"` 需要实际存在
 `fold_all/checkpoint_final.pth`，不表示自动合并所有数字 fold。
 部署新模型时只复制所用模型的完整训练产物，包含模型说明、训练计划和对应权重，

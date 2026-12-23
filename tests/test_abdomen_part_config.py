@@ -117,7 +117,7 @@ class AbdomenPartConfigTest(unittest.TestCase):
             with self.subTest(value=value):
                 config = deepcopy(self.config)
                 rule = config["slice_parts"]["上腹部"]["model_rules"]["CT"][0]
-                rule["input_orientation"] = value
+                rule["specific_model"]["input_orientation"] = value
                 with self.assertRaisesRegex(ValueError, "input_orientation.*RAS/LPS"):
                     validate_slice_part_config(config)
 
@@ -126,7 +126,7 @@ class AbdomenPartConfigTest(unittest.TestCase):
             with self.subTest(value=value):
                 config = deepcopy(self.config)
                 rule = config["slice_parts"]["上腹部"]["model_rules"]["CT"][0]
-                rule["input_orientation"] = value
+                rule["specific_model"]["input_orientation"] = value
                 validate_slice_part_config(config)
 
     def test_existing_nine_parts_do_not_enable_input_reorientation(self):
@@ -134,7 +134,7 @@ class AbdomenPartConfigTest(unittest.TestCase):
             with self.subTest(part=part):
                 for rules in self.config["slice_parts"][part]["model_rules"].values():
                     for rule in rules:
-                        self.assertNotIn("input_orientation", rule)
+                        self.assertNotIn("input_orientation", rule["specific_model"])
 
     def test_pose_uses_both_hips_independently_of_region_organ_labels(self):
         expected = {

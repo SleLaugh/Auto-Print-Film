@@ -64,7 +64,13 @@
         "肋骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 295}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 295},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "ribs", "labels": ["ribs"]},
@@ -109,7 +115,13 @@
         "左肩关节带肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 930},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "vrt_visible_labels": ["humerus_left", "clavicula_left", "scapula_left"],
@@ -142,7 +154,13 @@
         "左肩关节不带肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 930},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "vrt_visible_labels": ["scapula_left", "clavicula_left"],
@@ -175,7 +193,13 @@
         "右肩关节带肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 930},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "vrt_visible_labels": ["humerus_right", "clavicula_right", "scapula_right"],
@@ -208,7 +232,13 @@
         "右肩关节不带肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 930}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 930},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "vrt_visible_labels": ["scapula_right", "clavicula_right"],
@@ -241,7 +271,13 @@
         "左肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 931}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 931},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["humerus_left"]},
@@ -273,7 +309,13 @@
         "右肱骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 931}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 931},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["humerus_right"]},
@@ -305,7 +347,13 @@
         "左股骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 936}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 936},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["femur_left"]},
@@ -337,7 +385,13 @@
         "右股骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 936}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 936},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "long_bone", "display_frame": "anatomical", "labels": ["femur_right"]},
@@ -369,7 +423,13 @@
         "左尺桡骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 952},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["ulna", "radius"]},
@@ -401,7 +461,13 @@
         "右尺桡骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 952},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["ulna", "radius"]},
@@ -433,7 +499,13 @@
         "左胫腓骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 948}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 948},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["tibia", "fibula"]},
@@ -465,7 +537,13 @@
         "右胫腓骨": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 948}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 948},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "paired_bone", "display_frame": "anatomical", "labels": ["tibia", "fibula"]},
@@ -497,7 +575,13 @@
         "左手": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 943}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 943},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["carpal", "metacarpal", "phalanges_hand"]},
@@ -529,7 +613,13 @@
         "右手": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 943}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 943},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["carpal", "metacarpal", "phalanges_hand"]},
@@ -561,7 +651,13 @@
         "左足": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 955}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 955},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["tarsal", "metatarsal", "phalanges_feet"]},
@@ -593,7 +689,13 @@
         "右足": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 955}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 955},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "hand_foot", "display_frame": "anatomical", "labels": ["tarsal", "metatarsal", "phalanges_feet"]},
@@ -625,7 +727,13 @@
         "左腕关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 942}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 942},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["ulna", "radius", "carpal"]},
@@ -657,7 +765,13 @@
         "右腕关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 942}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 942},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["ulna", "radius", "carpal"]},
@@ -689,7 +803,13 @@
         "左踝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 954}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 954},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["tibia", "fibula", "tarsal"]},
@@ -721,7 +841,13 @@
         "右踝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 954}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 954},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["tibia", "fibula", "tarsal"]},
@@ -753,7 +879,13 @@
         "左肘关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 957}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 957},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
@@ -785,7 +917,13 @@
         "右肘关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 957}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 957},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
@@ -817,7 +955,13 @@
         "左全手": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 952},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_left", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"]},
@@ -849,7 +993,13 @@
         "右全手": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 952}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 952},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_right", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand"]},
@@ -881,7 +1031,13 @@
         "左全腿": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 956}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 956},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["femur_left", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"]},
@@ -913,7 +1069,13 @@
         "右全腿": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 956}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 956},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["femur_right", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet"]},
@@ -945,7 +1107,13 @@
         "左膝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 953}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 953},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "knee", "display_frame": "anatomical", "labels": ["femur_left", "patella", "tibia", "fibula"]},
@@ -977,7 +1145,13 @@
         "右膝关节": {
             "enabled": true,
             "model_rules": {
-                "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0}, "model_id": 953}]
+                "CT": [
+                    {
+                        "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
+                        "specific_model": {"model_id": 953},
+                        "broad_model": null
+                    }
+                ]
             },
             "localization": {
                 "pose": {"method": "knee", "display_frame": "anatomical", "labels": ["femur_right", "patella", "tibia", "fibula"]},
@@ -1012,7 +1186,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 901
+                        "specific_model": {"model_id": 901},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1072,7 +1247,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1187,7 +1363,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1270,7 +1447,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1383,7 +1561,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1466,7 +1645,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1549,7 +1729,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 903
+                        "specific_model": {"model_id": 903},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1612,7 +1793,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 292
+                        "specific_model": {"model_id": 292},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1628,7 +1810,8 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 902
+                        "specific_model": {"model_id": 902},
+                        "broad_model": null
                     }
                 ]
             },
@@ -1695,10 +1878,13 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 701,
-                        "configuration": "3d_fullres",
-                        "input_orientation": "RAS",
-                        "fold": 0
+                        "specific_model": {
+                            "model_id": 701,
+                            "configuration": "3d_fullres",
+                            "input_orientation": "RAS",
+                            "fold": 0
+                        },
+                        "broad_model": null
                     }
                 ]
             },
@@ -1766,10 +1952,13 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 701,
-                        "configuration": "3d_fullres",
-                        "input_orientation": "RAS",
-                        "fold": 0
+                        "specific_model": {
+                            "model_id": 701,
+                            "configuration": "3d_fullres",
+                            "input_orientation": "RAS",
+                            "fold": 0
+                        },
+                        "broad_model": null
                     }
                 ]
             },
@@ -1837,10 +2026,13 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 701,
-                        "configuration": "3d_fullres",
-                        "input_orientation": "RAS",
-                        "fold": 0
+                        "specific_model": {
+                            "model_id": 701,
+                            "configuration": "3d_fullres",
+                            "input_orientation": "RAS",
+                            "fold": 0
+                        },
+                        "broad_model": null
                     }
                 ]
             },

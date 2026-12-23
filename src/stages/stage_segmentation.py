@@ -30,7 +30,7 @@ from src.core.nnunet_dataset import resolve_nnunet_dataset_name
 from src.config import (
     load_app_config,
     load_slice_part_config,
-    model_mappings_for,
+    match_model_rule,
     validate_slice_part_config,
 )
 from src.models import SegmentationResult
@@ -130,16 +130,52 @@ class SegmentationStage(BaseStage):
             inference_config.inference_timeout_seconds_by_model
         )
         self._inference_max_retries = inference_config.inference_max_retries
-        self._slice_part_config = (
-            default_config.get('slice_part_config')
-            or load_slice_part_config()
-        )
-        validate_slice_part_config(self._slice_part_config)
+        self.bind_slice_part_config(default_config.get("slice_part_config") or load_slice_part_config())
         
         # 仅配置推理和定位共用的训练结果目录。
         self._nnunet_env_vars = {
             'nnUNet_results': resolve_application_path(default_config.get('nnUNet_results', '')),
         }
+
+    def _model_options(self, model: Mapping[str, Any]) -> Dict[str, Any]:
+        """独立补齐一套权重的参数，供实际推理和同号缓存一致性检查共用。"""
+        options = {
+            "configuration": model.get("configuration", self._configuration),
+            "fold": str(model.get("fold", self._fold)),
+            "plans": model.get("plans", self._plans),
+        }
+        if "input_orientation" in model:
+            options["input_orientation"] = model["input_orientation"]
+        return options
+
+    def bind_slice_part_config(self, config: Mapping[str, Any]) -> None:
+        """建阶段和绑定每次任务的配置快照时，都先检查模型结构与共享缓存的参数。"""
+        validate_slice_part_config(config)
+        self._validate_broad_model_cache(config)
+        self._slice_part_config = config
+
+    def _validate_broad_model_cache(self, config: Mapping[str, Any]) -> None:
+        """本地分割目录以模型 ID 命名，宽泛模型跨入口共用时须对应同一套权重。"""
+        rules = [
+            rule
+            for part in config["slice_parts"].values()
+            if part["enabled"]
+            for mappings in part["model_rules"].values()
+            for rule in mappings
+        ]
+        broad_models = [rule["broad_model"] for rule in rules if rule.get("broad_model") is not None]
+        if not broad_models:
+            return
+        # 先登记宽泛模型，再核对同号默认模型。仅用于默认入口的 ID 维持原行为。
+        shared = {model["model_id"]: self._model_options(model) for model in broad_models}
+        specific_models = [rule.get("specific_model", rule) for rule in rules]
+        for model in [*broad_models, *specific_models]:
+            model_id = model["model_id"]
+            if model_id in shared and self._model_options(model) != shared[model_id]:
+                raise ValueError(
+                    f"broad_model {model_id} 与同号模型共用分割缓存，"
+                    "configuration、fold、plans 和 input_orientation 的生效值必须一致"
+                )
 
     def effective_nnunet_config(self):
         """手工构造八阶段时，缓存按分割阶段实际加载的模型与推理设置建立身份。"""
@@ -177,11 +213,7 @@ class SegmentationStage(BaseStage):
 
         # [1] match_model: 匹配模型（获取对应的 nnUNet 模型ID）
         DebugLog("  [1] match_model: 匹配模型...")
-        model_info = self._match_model(
-            slice_part=slice_part,
-            study_type=study_type,
-            scan_thickness=scan_thickness,
-        )
+        model_info = self.match_request_model(request)
         dataset_id = model_info['model_id']
         configuration = model_info.get('configuration', self._configuration)
         fold = model_info.get('fold', self._fold)
@@ -191,7 +223,7 @@ class SegmentationStage(BaseStage):
         )
         DebugLog(
             f"    切割部位: {slice_part}, 检查类型: {study_type}, "
-            f"扫描厚度: {scan_thickness:.3f}mm "
+            f"扫描厚度: {scan_thickness:.3f}mm, 宽泛 Tag: {getattr(request, 'is_broad_tag', False)} "
             f"-> 模型ID: {dataset_id}"
         )
 
@@ -407,159 +439,42 @@ class SegmentationStage(BaseStage):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
     
+    def match_request_model(self, request) -> Dict[str, Any]:
+        """分割执行与跨序列快照共用请求入口，始终按同一条规则选模。"""
+
+        return self._match_model(
+            slice_part=self._enum_value(request.slice_part),
+            study_type=self._enum_value(request.study_type),
+            scan_thickness=request.scan_thickness,
+            is_broad_tag=getattr(request, "is_broad_tag", False),
+        )
+
     def _match_model(
         self,
         slice_part: str,
         study_type: str,
         scan_thickness: float,
+        *,
+        is_broad_tag: bool = False,
     ) -> Dict[str, Any]:
-        """
-        根据切割部位、检查类型和扫描厚度区间匹配对应模型。
+        """按部位、检查类型、层厚和本次入口选模，再补齐该模型的推理参数。"""
 
-        模型表从统一切割部位配置读取，再按扫描厚度闭区间匹配 model_id。
-        
-        Args:
-            slice_part: 切割部位名称（如 "腰椎"、"颅脑"、"肺部"）
-            study_type: 检查类型（CT、MR）
-            scan_thickness: 当前原始扫描层厚，单位 mm
-            
-        Returns:
-            dict: 模型信息
-        """
-        normalized_study_type = (study_type or "").strip()
         normalized_scan_thickness = self._normalize_scan_thickness(scan_thickness)
-        mappings = model_mappings_for(
-            self._slice_part_config,
-            slice_part,
-            normalized_study_type,
-        )
-        model_mapping = self._match_model_mapping(
-            mappings,
-            normalized_scan_thickness,
-            slice_part=slice_part,
-            study_type=normalized_study_type,
+        model_mapping = match_model_rule(
+            self._slice_part_config, slice_part, (study_type or "").strip(),
+            normalized_scan_thickness, is_broad_tag=is_broad_tag,
         )
         thickness_range = model_mapping['scan_thickness_range_mm']
         model_id = model_mapping['model_id']
-        result = {
+        return {
             'model_id': model_id,
             'dataset_id': model_id,
             'scan_thickness': normalized_scan_thickness,
             'min_scan_thickness': float(thickness_range['min']),
             'max_scan_thickness': float(thickness_range['max']),
-            'configuration': model_mapping.get(
-                'configuration',
-                self._configuration,
-            ),
-            'fold': str(model_mapping.get('fold', self._fold)),
-            'plans': model_mapping.get('plans', self._plans),
+            **self._model_options(model_mapping),
             'matched_by': 'slice_part_config',
         }
-        if 'input_orientation' in model_mapping:
-            result['input_orientation'] = model_mapping['input_orientation']
-        return result
-
-    @staticmethod
-    def _match_model_mapping(
-        mappings,
-        scan_thickness: float,
-        *,
-        slice_part: str = "",
-        study_type: str = "",
-    ) -> Dict[str, Any]:
-        """
-        在单条模型规则中按闭区间匹配扫描厚度对应的模型。
-
-        模型配置示例：
-            [
-                {
-                    "scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
-                    "model_id": 292
-                }
-            ]
-
-        上下限均包含在匹配范围内。配置重叠会导致选模不确定，因此直接报错。
-        """
-        if not mappings:
-            raise ValueError("模型规则不能为空")
-
-        parsed_mappings = []
-        for item in mappings:
-            if 'model_id' not in item:
-                raise ValueError(f"模型规则缺少 model_id: {item}")
-            thickness_range = item.get('scan_thickness_range_mm')
-            if not isinstance(thickness_range, dict):
-                raise ValueError(
-                    f"模型规则缺少 scan_thickness_range_mm: {item}"
-                )
-            minimum = SegmentationStage._parse_model_bound(
-                thickness_range,
-                'min',
-            )
-            maximum = SegmentationStage._parse_model_bound(
-                thickness_range,
-                'max',
-            )
-            if minimum > maximum:
-                raise ValueError(
-                    "模型规则扫描厚度下限不能大于上限: "
-                    f"{item}"
-                )
-            parsed_mappings.append({
-                **item,
-                'scan_thickness_range_mm': {
-                    'min': minimum,
-                    'max': maximum,
-                },
-            })
-
-        for index, current in enumerate(parsed_mappings):
-            for previous in parsed_mappings[:index]:
-                if max(
-                    current['scan_thickness_range_mm']['min'],
-                    previous['scan_thickness_range_mm']['min'],
-                ) <= min(
-                    current['scan_thickness_range_mm']['max'],
-                    previous['scan_thickness_range_mm']['max'],
-                ):
-                    raise ValueError(
-                        "模型规则扫描厚度区间重叠: "
-                        f"{previous} 与 {current}"
-                    )
-
-        matches = [
-            item
-            for item in parsed_mappings
-            if item['scan_thickness_range_mm']['min']
-            <= scan_thickness
-            <= item['scan_thickness_range_mm']['max']
-        ]
-        if matches:
-            return matches[0]
-
-        raise ValueError(
-            "未找到匹配的扫描厚度模型: "
-            f"slice_part={slice_part}, study_type={study_type}, "
-            f"ScanThickness={scan_thickness}mm"
-        )
-
-    @staticmethod
-    def _parse_model_bound(item: Dict[str, Any], field_name: str) -> float:
-        """读取并校验模型映射中的扫描厚度边界。"""
-
-        if field_name not in item or isinstance(item[field_name], bool):
-            raise ValueError(f"模型规则缺少有效 {field_name}: {item}")
-        try:
-            value = float(item[field_name])
-        except (TypeError, ValueError) as error:
-            raise ValueError(
-                f"模型规则的 {field_name} 必须是非负有限数值: {item}"
-            ) from error
-        if not math.isfinite(value) or value < 0:
-            raise ValueError(
-                f"模型规则的 {field_name} 必须是非负有限数值: {item}"
-            )
-        return value
 
     @staticmethod
     def _normalize_scan_thickness(scan_thickness: Any) -> float:

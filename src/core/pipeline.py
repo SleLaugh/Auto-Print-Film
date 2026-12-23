@@ -178,7 +178,9 @@ class Pipeline:
                 # 复制消费部位规则的阶段，避免并行任务改写同一实例。
                 stage = copy(stage)
                 stage.config = {**stage.config, "slice_part_config": config.slice_part_config}
-                if hasattr(stage, "_slice_part_config"):
+                if stage.name == "segmentation":
+                    stage.bind_slice_part_config(config.slice_part_config)
+                elif hasattr(stage, "_slice_part_config"):
                     stage._slice_part_config = config.slice_part_config
                 stages[index] = stage
         return config, stages, True

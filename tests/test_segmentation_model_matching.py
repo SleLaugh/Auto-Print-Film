@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from src.config import match_model_rule
 from src.core.context import ProcessingContext
 from src.models import Request, SlicePartEnum
 from src.stages.stage_segmentation import SegmentationStage
@@ -17,13 +18,18 @@ PART_CONFIG_PATH = (
 )
 
 
+def _match_custom_rule(mappings, thickness):
+    part = {"enabled": True, "model_rules": {"CT": mappings}}
+    return match_model_rule({"slice_parts": {"腰椎": part}}, "腰椎", "CT", thickness)
+
+
 class SegmentationModelMatchingTest(unittest.TestCase):
     """验证扫描层厚按配置闭区间选择 nnUNet 模型。"""
 
     @classmethod
     def setUpClass(cls):
         cls.config = json.loads(PART_CONFIG_PATH.read_text(encoding="utf-8"))
-        cls.config["slice_parts"]["腰椎"]["model_rules"]["CT"][0].update({
+        cls.config["slice_parts"]["腰椎"]["model_rules"]["CT"][0]["specific_model"].update({
             "model_id": 29222, "configuration": "3d_lowres", "fold": "all",
             "plans": "nnUNetPlans_Lowres3mm",
         })
@@ -51,6 +57,8 @@ class SegmentationModelMatchingTest(unittest.TestCase):
                 with self.subTest(part=part, thickness=thickness):
                     model = stage._match_model(part, "CT", thickness)
                     self.assertEqual(model["model_id"], model_id)
+                    self.assertEqual(model, stage._match_model(part, "CT", thickness, is_broad_tag=False))
+                    self.assertEqual(model, stage._match_model(part, "CT", thickness, is_broad_tag=True))
                     self.assertEqual((model["min_scan_thickness"], model["max_scan_thickness"]), (0.1, 5.0))
             for thickness in (0, 0.09999, 5.00001, 6.0):
                 with self.subTest(part=part, thickness=thickness):
@@ -71,7 +79,8 @@ class SegmentationModelMatchingTest(unittest.TestCase):
             for mappings in part["model_rules"].values():
                 for mapper in mappings:
                     self.assertNotIn("scan_thickness", mapper)
-                    self.assertIn("scan_thickness_range_mm", mapper)
+                    self.assertEqual(set(mapper), {"scan_thickness_range_mm", "specific_model", "broad_model"})
+                    self.assertIsNone(mapper["broad_model"])
 
     def test_custom_model_ranges_preserve_gaps_and_closed_endpoints(self):
         mappings = [
@@ -79,10 +88,10 @@ class SegmentationModelMatchingTest(unittest.TestCase):
             {"scan_thickness_range_mm": {"min": 1.6, "max": 5.0}, "model_id": 2},
         ]
         for thickness, model_id in ((1.5, 1), (1.6, 2)):
-            model = SegmentationStage._match_model_mapping(mappings, thickness)
+            model = _match_custom_rule(mappings, thickness)
             self.assertEqual(model["model_id"], model_id)
         with self.assertRaisesRegex(ValueError, "未找到匹配"):
-            SegmentationStage._match_model_mapping(mappings, 1.55)
+            _match_custom_rule(mappings, 1.55)
 
     def test_overlapping_ranges_fail_instead_of_picking_first(self):
         mappings = [
@@ -99,13 +108,13 @@ class SegmentationModelMatchingTest(unittest.TestCase):
         for thickness in (0.5, 1.5):
             with self.subTest(thickness=thickness):
                 with self.assertRaisesRegex(ValueError, "区间重叠"):
-                    SegmentationStage._match_model_mapping(mappings, thickness)
+                    _match_custom_rule(mappings, thickness)
 
     def test_removed_category_mapper_is_rejected(self):
         mappings = [{"scan_thickness": "default", "model_id": 292}]
 
         with self.assertRaisesRegex(ValueError, "scan_thickness_range_mm"):
-            SegmentationStage._match_model_mapping(mappings, 1.0)
+            _match_custom_rule(mappings, 1.0)
 
     def test_invalid_request_thickness_is_rejected(self):
         for value in (-1, float("nan"), float("inf"), True, "default"):

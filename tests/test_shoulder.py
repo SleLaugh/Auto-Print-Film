@@ -12,7 +12,7 @@ def test_shoulder_route(side, variant):
     name = f"{side}肩关节{variant}"
     assert SlicePartEnum(name).value in LIMB_SLICE_PARTS
     part = load_slice_part_config()["slice_parts"][name]
-    assert part["model_rules"]["CT"][0]["model_id"] == 930
+    assert part["model_rules"]["CT"][0]["specific_model"]["model_id"] == 930
     assert part["localization"]["pose"]["display_frame"] == "anatomical"
     assert set(part["slice_rules"]["横状位"]) == {"MPR", "VRT"}
 

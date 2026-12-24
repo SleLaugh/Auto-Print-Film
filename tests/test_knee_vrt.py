@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 import SimpleITK as sitk
 
+from src.models import VRTRenderMode
 from src.models.request import PlaneConfig, Request
 
 
@@ -30,17 +31,50 @@ def test_invalid_vrt_request(change):
     assert not Request("in", "out", plane_configs=[plane]).validate()[0]
 
 
-@pytest.mark.parametrize("include_null_render_mode", [False, True])
-def test_vrt_defaults_to_current_supported_render_mode(include_null_render_mode):
+@pytest.mark.parametrize("render_mode", ["__omitted__", None, ""])
+def test_vrt_defaults_to_current_supported_render_mode(render_mode):
     payload = {"Plane": "横状位", "SliceType": "VRT", "SliceImageCount": 4}
-    if include_null_render_mode:
-        payload["RenderMode"] = None
+    if render_mode != "__omitted__":
+        payload["RenderMode"] = render_mode
 
     plane = PlaneConfig.from_dict(payload)
 
     assert plane.render_mode.value == "骨骼灰度"
     assert plane.to_dict()["RenderMode"] == "骨骼灰度"
     assert Request("in", "out", plane_configs=[plane]).validate() == (True, None)
+
+
+def test_blank_vrt_render_mode_does_not_abort_mpr_in_same_request():
+    request = Request.from_dict({
+        "dicom_dir": "in",
+        "output_dir": "out",
+        "SlicePart": "左肱骨",
+        "ScanThickness": 1.0,
+        "plane_configs": [
+            {
+                "Plane": "横状位",
+                "SliceType": "MPR",
+                "SliceThickness": 3.0,
+                "SliceSpacing": 3.0,
+                "SliceImageCount": 0,
+                "FillPercent": 80,
+                "WindowPresets": ["骨窗"],
+            },
+            {
+                "Plane": "横状位",
+                "SliceType": "VRT",
+                "RenderMode": "",
+                "SliceThickness": 0.0,
+                "SliceSpacing": 0.0,
+                "SliceImageCount": 12,
+                "FillPercent": 80,
+                "WindowPresets": [],
+            },
+        ],
+    })
+
+    assert request.validate() == (True, None)
+    assert request.plane_configs[1].render_mode is VRTRenderMode.骨骼灰度
 
 
 def region():

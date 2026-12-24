@@ -26,6 +26,7 @@
 
 - 第三阶段唯一决定后续使用的 raw/seg 空间。脊柱使用可靠逐椎体镜像角汇聚生成
   XY 候选；颅脑、髋骨、肺部、上腹部、下腹部、全腹部保持原工作图像，延后在第五阶段估计方向、第七阶段采样。
+- 当前四肢 28 个请求同样采用延后姿态路径。一期中，第三阶段对 `shoulder`、`long_bone`、`paired_bone`、`hand_foot`、`limb_group` 和 `knee` 返回 `anatomical_frame_deferred`，`correction_applied=false`，不改写整卷 raw/seg。第五阶段按本侧骨标志生成 `global_frame`，第六、七阶段将 MPR/VRT 采样到该刚性显示坐标。严格标准解剖学体位属于二期，各部位补齐工作和验收边界见[四肢横状位与 VRT 设计](../../architecture/2026-12-08-四肢横状位与VRT设计.md#当前回正状态与严格体位边界2026-12-24)。
 - 第三阶段解析回正、区域边界、取景目标、CPR 和椎间隙所需标签。第四阶段在选定的工作分割上输出各标签的 bbox、centroid 和顺序，沿用各标签的用途。
 - 第五阶段为当前启用部位生成整体解剖坐标系，颈椎横状位 MPR 另有专属坐标；脊柱额外生成过滤主体、四棱柱、端面和
   `spine_geometry.filtered_annotation_centroids`（沟通简称“标注质心”）。

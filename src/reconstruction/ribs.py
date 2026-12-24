@@ -1,4 +1,9 @@
-"""仅在肋骨请求内保存选骨权重、骨内 CT 和定位投影。"""
+"""肋骨采样兼容层。
+
+肋骨分割只用于定位、回正和切片方向。正式重建必须保留原始 CT 的全部
+组织，因此本模块不再把图像掩膜成肋骨-only。主流程已经直接使用通用
+``PlaneStackResampler``，本类仅保留旧调用方的透明兼容入口。
+"""
 
 import numpy as np
 import SimpleITK as sitk
@@ -9,13 +14,8 @@ from src.reconstruction.localizer_grid import refined_display_grid
 from src.reconstruction.plane_stack import PlaneStackResampler
 
 
-# 与真实空气分开，确保骨窗、肺窗和原图窗下骨外区域均为黑色。
+# 旧调用方可能仍导入该常量。主流程不再使用骨外黑底。
 RIB_BACKGROUND = -32768.0
-
-# 轴对齐厚层采样从 -1024 起累加。用 uint8 能表示的二次幂放大权重，
-# 减小骨边缘小权重与背景相加时的舍入误差，斜切插值仍可精确缩放回原量级。
-_WEIGHT_SCALE = 128
-
 
 def _rib_projection(image: sitk.Image, mask: np.ndarray, lr: dict, fixed_axis: int) -> sitk.Image:
     """沿胸廓左右轴或前后轴投影，保留切片法向上的位置。"""
@@ -56,7 +56,7 @@ def _rib_projection(image: sitk.Image, mask: np.ndarray, lr: dict, fixed_axis: i
 
 
 class RibSampling:
-    """按当前 dataset 解析的肋骨 ID 选骨，原 CT 和分割均只读。"""
+    """按当前 dataset 校验肋骨标签，但透明传递完整原始 CT。"""
 
     def __init__(self, image: sitk.Image, segmentation: sitk.Image, coords: dict, lr: dict):
         if image.GetSize() != segmentation.GetSize() or any(
@@ -72,10 +72,7 @@ class RibSampling:
                for i in coord["label_ids"] if int(i) > 0}
         if not ids:
             raise ValueError("缺少肋骨分割标签")
-        mask = np.isin(sitk.GetArrayViewFromImage(segmentation), sorted(ids))
-        self.weights = sitk.GetImageFromArray(mask.view(np.uint8) * _WEIGHT_SCALE)
-        self.weights.CopyInformation(image)
-        self.weighted_ct = sitk.Mask(image, self.weights, outsideValue=0)
+        self.image = image
         self._lr = lr
         self._projections: dict[str, sitk.Image] = {}
 
@@ -83,23 +80,15 @@ class RibSampling:
         """同一定位面仅投影一次，横状位和冠状位共用侧面底图，按各自计划画线。"""
         if localizer_plane not in self._projections:
             fixed_axis = {"矢状位": 0, "冠状位": 1}[localizer_plane]
+            # 兼容旧调用方时也投影完整 CT，不能再把软组织清成黑底。
             self._projections[localizer_plane] = _rib_projection(
-                self.weighted_ct, sitk.GetArrayViewFromImage(self.weights), self._lr, fixed_axis,
+                self.image,
+                np.ones(sitk.GetArrayViewFromImage(self.image).shape, dtype=np.uint8),
+                self._lr,
+                fixed_axis,
             )
         return self._projections[localizer_plane]
 
     def sample_slice(self, resampler: PlaneStackResampler, plan: dict, item: dict) -> sitk.Image:
-        """同一采样网格分别融合 HU×掩膜与掩膜，归一后排除骨外组织及越界补值。"""
-        weighted = resampler.sample_slice(self.weighted_ct, plan, item)
-        coverage = resampler.sample_slice(self.weights, plan, item)
-        fraction = sitk.GetArrayFromImage(coverage)
-        fraction /= _WEIGHT_SCALE
-        values = sitk.GetArrayFromImage(weighted)
-        # 忽略插值尾迹，避免极小权重被归一放大成整颗亮点。厚层最多要求
-        # 0.25 mm 有效支持，薄层只要求四分之一层，避免层厚越大骨边越薄。
-        visible = fraction >= min(0.25, 0.25 / plan["slice_thickness"])
-        np.divide(values, fraction, out=values, where=visible)
-        values[~visible] = RIB_BACKGROUND
-        result = sitk.GetImageFromArray(values)
-        result.CopyInformation(weighted)
-        return result
+        """在当前计划的肋骨方向采样完整原始 CT，不做肋骨掩膜。"""
+        return resampler.sample_slice(self.image, plan, item)

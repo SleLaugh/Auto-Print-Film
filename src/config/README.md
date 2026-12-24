@@ -334,7 +334,7 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 
 | `method` | 必填输入 | 说明 |
 | --- | --- | --- |
-| `ribs` | `labels` | [肋骨三状位](../../docs/superpowers/architecture/2026-12-23-肋骨横状位设计.md)用 `ribs` 别名展开左右各 12 根。目标和上下界使用同一组标签，保留患者坐标。横状位和冠状位 MPR 使用矢状定位图，矢状位 MPR 使用冠状定位图。正数 FillPercent 整组居中，每侧余量 5 mm。 |
+| `ribs` | `labels` | [肋骨三状位](../../docs/superpowers/architecture/2026-12-23-肋骨横状位设计.md)用 `ribs` 别名展开左右各 12 根。目标和上下界使用同一组标签，保留患者坐标。标签只用于回正、取景和沿肋骨角度切层，正式片及定位图保留完整 CT。横状位和冠状位 MPR 使用矢状定位图，矢状位 MPR 使用冠状定位图。正数 FillPercent 整组居中，每侧余量 5 mm。 |
 | `brain` | `labels` | 脑区标签，沿用脑部形态回正。 |
 | `lung` | `labels` | 肺区标签，沿用肺部回正及既有可选辅助证据。 |
 | `shoulder` | `labels` | 使用同侧肱骨和肩胛骨建立体位。横状位 MPR 优先按近端肱骨干定向，VRT 的选骨范围由 `localization.vrt_visible_labels` 指定。 |

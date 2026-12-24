@@ -16,7 +16,7 @@ def test_rib_request_uses_295_for_three_mpr_planes():
         assert SegmentationStage()._match_model("肋骨", "CT", thickness)["model_id"] == 295
 
 
-def test_rib_slab_keeps_bone_hu_and_excludes_other_tissues():
+def test_rib_sampling_preserves_complete_ct():
     from src.reconstruction.ribs import RIB_BACKGROUND, RibSampling
     from src.reconstruction.plane_stack import PlaneStackResampler
 
@@ -32,16 +32,20 @@ def test_rib_slab_keeps_bone_hu_and_excludes_other_tissues():
     item = dict(center=point(3, 2, 1), normal=point(0, 0, 1), row_dir=point(1, 0, 0), col_dir=point(0, 1, 0))
     plan = dict(extent_mm=dict(width=6, height=4), output_spacing_mm=dict(x=1, y=1), slice_thickness=3)
     result = ribs.sample_slice(PlaneStackResampler(), plan, item)
-    expected = np.full((1, 5, 7), RIB_BACKGROUND, dtype=np.float32)
-    expected[0, 2, 1:3] = [350, 850]
-    np.testing.assert_allclose(sitk.GetArrayFromImage(result), expected, atol=0.001)
+    result_array = sitk.GetArrayFromImage(result)
+    # 肋骨方向仍由计划提供，但重建采样必须保留肋骨外的完整 CT。
+    assert np.all(result_array[0, :2] == 2000)
+    assert np.all(result_array[0, 3:] == 2000)
+    assert result_array[0, 2, 1] == pytest.approx(1450, abs=0.001)
+    assert result_array[0, 2, 2] == pytest.approx(1616.6667, abs=0.001)
+    assert not np.any(result_array == RIB_BACKGROUND)
     assert ribs.projection_for("矢状位").GetSize() == (1, 5, 3)
-    assert ribs.projection_for("矢状位")[0, 2, 1] == 850
-    assert ribs.projection_for("矢状位")[0, 0, 0] == RIB_BACKGROUND
+    assert ribs.projection_for("矢状位")[0, 2, 1] == 2000
+    assert ribs.projection_for("矢状位")[0, 0, 0] == 2000
     frontal = ribs.projection_for("冠状位")
     assert frontal.GetSize() == (7, 1, 3)
-    assert frontal[1, 0, 1] == 350 and frontal[2, 0, 1] == 850
-    assert frontal[0, 0, 0] == RIB_BACKGROUND
+    assert frontal[1, 0, 1] == 2000 and frontal[2, 0, 1] == 2000
+    assert frontal[0, 0, 0] == 2000
     np.testing.assert_array_equal(sitk.GetArrayFromImage(image), data)
 
 
@@ -104,7 +108,8 @@ def test_rib_projection_and_line_use_same_oblique_lr(scan_spacing, localizer, fi
     assert abs((np.mean(coords, axis=0) - center) @ normal) <= 0.5 * np.hypot(0.8, scan_spacing) + 0.5
     for window in ("骨窗", "肺窗"):
         pixels = sitk.GetArrayFromImage(apply_window_to_image(plane, window))
-        assert np.count_nonzero(pixels) == len(points)
+        # 完整 CT 背景参与定位图显示，不能再只剩肋骨标记点。
+        assert np.count_nonzero(pixels) >= len(points)
 
 
 @pytest.mark.parametrize("bad_field", ["pose", "selection", "plane", "localizer", "bound"])
@@ -127,8 +132,8 @@ def test_rib_configuration_rejects_wrong_bones_or_planes(bad_field):
         validate_slice_part_config(config)
 
 
-def test_rib_pipeline_uses_only_visible_labels_and_one_physical_angle(tmp_path):
-    """合成骨外高密度干扰物与缺肋，串联第三至七阶段验证实际 DICOM。"""
+def test_rib_pipeline_uses_rib_angle_and_preserves_surrounding_tissues(tmp_path):
+    """合成缺肋输入，验证肋骨只决定方向，正式片和定位图保留原始 CT。"""
     import json
 
     import pydicom
@@ -176,7 +181,8 @@ def test_rib_pipeline_uses_only_visible_labels_and_one_physical_angle(tmp_path):
     for name, axis, expected in (("冠状位", [0, 1, 0], "sagittal"), ("矢状位", [-1, 0, 0], "coronal")):
         path = out / name / "骨窗"
         loc = pydicom.dcmread(path / "Localizer.dcm")
-        assert expected in loc.DerivationDescription
+        assert expected not in loc.DerivationDescription
+        assert "Rib-only" not in loc.DerivationDescription
         loc_axes = np.array(loc.ImageOrientationPatient).reshape(2, 3)
         assert abs(np.cross(*loc_axes) @ axis) < 1e-6
         np.testing.assert_allclose(loc_axes[1], [0, 0, -1], atol=1e-7)
@@ -185,26 +191,30 @@ def test_rib_pipeline_uses_only_visible_labels_and_one_physical_angle(tmp_path):
             row, col = np.array(ds.ImageOrientationPatient).reshape(2, 3)
             np.testing.assert_allclose(np.cross(row, col), axis, atol=1e-7)
             np.testing.assert_allclose(col, [0, 0, -1], atol=1e-7)
-            assert ds.pixel_array.max() <= round((500 + 850) * 65535 / 2500) + 1
+            assert ds.pixel_array.max() <= round((1900 + 850) * 65535 / 2500) + 1
         assert images[0].pixel_array.any() and images[-1].pixel_array.any()
         if name == "矢状位":
-            # 肋骨间的胸骨、软骨和其他高密度组织均被剔除，仍保留等间距空层。
-            assert not images[len(images) // 2].pixel_array.any()
+            # 肋骨之间的原始 CT 组织仍应出现在正式片中。
+            assert images[len(images) // 2].pixel_array.any()
         positions = np.array([ds.ImagePositionPatient for ds in images])
         np.testing.assert_allclose(abs(np.diff(positions @ axis)), 4, atol=1e-5)
     plan = plans["横状位"]
     assert len(plan["source_labels"]) == 8
     folder = out / "横状位" / "骨窗"
     loc = pydicom.dcmread(folder / "Localizer.dcm")
-    assert "Rib-only" in loc.DerivationDescription
+    assert "Rib-only" not in loc.DerivationDescription
     planes = [pydicom.dcmread(folder / f"{i+1}.dcm") for i in range(len(plan["slices"]))]
     axes = np.array(planes[0].ImageOrientationPatient).reshape(2, 3)
     normal = np.cross(*axes)
     assert axes[1, 2] > 0 and normal[2] > 0
     for ds in planes:
         np.testing.assert_allclose(ds.ImageOrientationPatient, axes.ravel())
-        # 骨内为 500 HU，周围 1900 HU 的干扰物不应进入成片。
-        assert np.max(ds.pixel_array) <= round((500 + 850) * 65535 / 2500) + 1
+        # 肋骨外 1900 HU 的同层结构应与肋骨一起保留。
+        assert np.max(ds.pixel_array) <= round((1900 + 850) * 65535 / 2500) + 1
+    assert any(
+        np.max(ds.pixel_array) > round((500 + 850) * 65535 / 2500) + 1
+        for ds in planes
+    )
     assert any(ds.pixel_array.any() for ds in planes)
     origins = np.array([ds.ImagePositionPatient for ds in planes])
     np.testing.assert_allclose(np.diff(origins @ normal), -4, atol=1e-5)

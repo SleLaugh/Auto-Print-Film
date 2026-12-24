@@ -147,7 +147,7 @@
   唯一配置源；`nnuNet_config.json` 保存 nnUNet 全局默认运行参数、模型根目录和外部入口。命中的
   `model_rules` 中两种模型分别用 `configuration`、`fold`、`plans` 分别覆盖 `_configuration`、
   `_fold`、`_plans`，未填写的字段各自继承默认值，详见[配置校验设计](2026-10-08-配置校验与回归门禁设计.md)。
-- `dev build` 以 PyInstaller onedir 生成直接可执行的应用；JSON 位于程序旁的
+- `./build.sh` 和 `dev build` 以 PyInstaller onedir 生成直接可执行的应用；JSON 位于程序旁的
   `src/config/`。nnUNet、PyTorch 和模型属于外部推理环境，外部命令由
   `nnUNet_predict_command` 指定，`nnUNet_python` 仅在需要指定外部解释器时使用。
 - 推理部署只需 `nnUNet_results` 下所用模型的完整训练产物，模型预检及查找只使用这个

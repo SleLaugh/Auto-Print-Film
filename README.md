@@ -20,11 +20,11 @@ Python 内部判断影像与切割配置是否匹配；用法见 [相同序列�
 
 ## 生产发布
 
-在项目根目录执行 `dev build`，用 PyInstaller onedir 生成带基础依赖的 Linux x86_64
-可执行程序发布包：
+在项目根目录执行 `./build.sh`，用 PyInstaller onedir 生成带基础依赖的 Linux x86_64
+可执行程序发布包。该脚本等价于 `./dev build`，并保留原来的 `dev build` 用法：
 
 ```bash
-dev build
+./build.sh
 ```
 
 直接入口为 `dist/AutoPrintFilm/AutoPrintFilm`，压缩包为
@@ -33,9 +33,10 @@ dev build
 `_internal/nnunet_adapter/`，由已有的 nnUNet Python 环境执行。
 JSON 配置外置于产物的 `src/config/`，可直接编辑；每次构建默认同步当前源码的全部
 JSON 配置，应用目录和压缩包都会包含。仅在需要沿用上次 `dist` 中的配置修改时使用
-`dev build --keep-config`。
+`./build.sh --keep-config`，也可以使用 `dev build --keep-config`。
 nnUNet、PyTorch 和模型继续使用外部环境，通过 `nnuNet_config.json` 配置路径，不打入包。
-新机器克隆项目后先运行一次 `./dev install-command`，或直接使用 `./dev build`。
+新机器克隆项目后可以直接使用 `./build.sh` 或 `./dev build`。如果希望使用裸命令
+`dev build`，再运行一次 `./dev install-command`。
 当前 .NET Worker 初始化时校验 `ExecutablePath`。路径为空或文件不存在时初始化失败；配置有效时直接启动该程序。服务调用路径示例为
 `/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm`；移动目录后同步调整
 服务配置中的 `ExecutablePath`。只有使用尚未支持该字段的旧 Worker 时，才需先改造并

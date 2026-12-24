@@ -9,13 +9,18 @@
 
 ## 1. 构建可执行程序
 
-在项目根目录执行：
+在项目根目录推荐执行 `./build.sh`：
 
 ```bash
-dev build
+./build.sh
 ```
 
-新克隆的源码可直接运行 `./dev build`。要使用上面的 `dev build` 简写，先注册一次：
+`build.sh` 会调用同目录的 `./dev build`，可以使用相同的构建参数，例如
+`./build.sh --keep-config`。原来的 `dev build` 仍然可用，直接调用脚本时使用
+`./dev build` 即可。
+
+新克隆的源码无需注册命令即可运行 `./build.sh` 或 `./dev build`。要使用裸命令
+`dev build`，先注册一次：
 
 ```bash
 ./dev install-command

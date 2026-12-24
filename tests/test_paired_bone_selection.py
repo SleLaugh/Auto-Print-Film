@@ -238,6 +238,27 @@ def test_only_humerus_end_evidence_also_reaches_production_selection():
     assert diag["proximal_reference"]["axis_lps"][2] < -0.8
 
 
+@pytest.mark.parametrize("requested,opposite", [("右", "humerus_left"), ("左", "humerus_right")])
+def test_forearm_request_fails_when_reliable_humerus_is_only_on_opposite_side(requested, opposite):
+    """带侧别肱骨已明确实际侧别时，不能把尺桡骨发布到请求的对侧目录。"""
+    from src.anatomy.paired_bone import prepare_paired_bone
+    from tests.test_paired_bone_frame import _forearm
+
+    labels = np.zeros((143, 40, 70), np.uint8)
+    labels[30:142] = _forearm(shape=True)[::-1]
+    labels[10:40, 11:29, 13:51] = 3
+    raw, seg = map(sitk.GetImageFromArray, (np.where(labels, 700, 40).astype(np.int16), labels))
+    with pytest.raises(ValueError, match="请求侧别与模型标签冲突"):
+        prepare_paired_bone(
+            raw,
+            seg,
+            {"ulna": [1], "radius": [2], opposite: [3], "carpal": [5]},
+            requested + "尺桡骨",
+            need_mpr=False,
+            need_vrt=True,
+        )
+
+
 def test_reversed_storage_accepts_float32_spacing_roundoff_but_rejects_shifted_origins():
     from src.anatomy.paired_bone import prepare_paired_bone
 

@@ -13,6 +13,7 @@ from src.anatomy.limb_group import prepare_limb_group
 from src.anatomy.long_bone import prepare_long_bone
 from src.anatomy.paired_bone import prepare_paired_bone
 from src.anatomy.shoulder import prepare_shoulder_mpr, shoulder_vrt_image
+from src.anatomy.side_validation import validate_requested_side
 from src.anatomy.spine_pose import SpineLabelSymmetryCache
 from src.config import localization_for
 from src.core.context import ProcessingContext
@@ -221,6 +222,15 @@ class SpatialCorrectionStage(LocalizationOperations):
             )
             if sequence_diagnostic is not None:
                 details["status"] = sequence_diagnostic.get("status")
+        side_evidence = validate_requested_side(
+            seg_array,
+            image,
+            label_map,
+            request.slice_part.value,
+            self._pose_label_names(resolved_pose_config),
+        )
+        if side_evidence:
+            DebugLog(f"  请求侧标签核对: {side_evidence}")
         working_raw_path = raw_path
         selected_vrt_path = None
         if resolved_pose_config["method"] == "shoulder":
@@ -241,6 +251,8 @@ class SpatialCorrectionStage(LocalizationOperations):
                 sitk.WriteImage(prepare_shoulder_mpr(raw, image, label_map, part), working_raw_path)
             del raw
         shaft_diagnostics = {}
+        if side_evidence:
+            shaft_diagnostics["side_label_evidence"] = side_evidence
         pose_method = resolved_pose_config["method"]
         prepare = {
             "hand_foot": prepare_hand_foot,

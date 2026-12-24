@@ -43,6 +43,67 @@ def _pieces(labels, label, matrix):
     return result
 
 
+def _side_humerus_evidence(labels, label_map, matrix, paired_size, groups):
+    """统计可用于核对前臂请求侧的左右肱骨主体体量。
+
+    尺骨和桡骨本身没有左右标签。952 同次分割可能带有左右肱骨标签，
+    这些标签只作侧别冲突核验，不纳入前臂目标。小碎片和不具备三维支撑
+    的误标由 ``_pieces`` 过滤。
+    """
+    evidence = {}
+    minimum_size = max(100, 0.05 * paired_size)
+    forearm_centers = [piece.center for group in groups for piece in group]
+    for side in ("left", "right"):
+        ids = label_map.get(f"humerus_{side}", [])
+        if len(ids) != 1 or ids[0] <= 0:
+            continue
+        pieces = _pieces(labels, ids[0], matrix)
+        qualified = []
+        for piece in pieces:
+            size = len(piece.indices)
+            near_forearm = min(
+                np.linalg.norm(piece.center - center) for center in forearm_centers
+            )
+            if (
+                size >= minimum_size and piece.length >= 15.0
+            ) or (
+                size >= 100 and piece.length >= 8.0 and near_forearm <= 20.0
+            ):
+                qualified.append(size)
+        size = max(qualified, default=0)
+        if size:
+            evidence[side] = size
+    return evidence
+
+
+def _validate_forearm_request_side(labels, label_map, matrix, groups, part):
+    """在有可靠肱骨标签时拒绝与请求相反的前臂侧别。
+
+    单侧扫描经常没有肱骨，不能仅因缺少请求侧肱骨就失败。只有对侧有
+    可辨认主体且请求侧没有主体，或对侧主体明显大于请求侧碎片时，才
+    认定请求侧与模型侧别冲突。
+    """
+    paired_size = min(
+        max(len(piece.indices) for piece in group)
+        for group in groups
+    )
+    evidence = _side_humerus_evidence(labels, label_map, matrix, paired_size, groups)
+    if not evidence:
+        return {}
+    requested = "left" if part.startswith("左") else "right"
+    opposite = "right" if requested == "left" else "left"
+    requested_size = evidence.get(requested, 0)
+    opposite_size = evidence.get(opposite, 0)
+    if opposite_size and (not requested_size or opposite_size >= 5 * requested_size):
+        requested_name = "左" if requested == "left" else "右"
+        opposite_name = "左" if opposite == "left" else "右"
+        raise ValueError(
+            f"{part} 请求侧别与模型标签冲突：检测到{opposite_name}肱骨主体，"
+            f"未检测到可靠的{requested_name}肱骨主体"
+        )
+    return evidence
+
+
 def _relation(piece, anchor):
     """在参考骨的长轴上比较覆盖，同时衡量另一骨段到其轴线的垂距（毫米）。"""
     delta = piece.xyz - anchor.center
@@ -251,9 +312,15 @@ def prepare_paired_bone(
     groups = [_pieces(labels, i[0], matrix) for i in ids]
     if not all(groups):
         raise ValueError(f"{part} 缺少一根必要骨的有效标签")
-    anchors = _anchors(groups, superior_axis(matrix))
     if diagnostics is None:
         diagnostics = {}
+    if names[0] == "ulna":
+        side_humerus = _validate_forearm_request_side(
+            labels, label_map, matrix, groups, part
+        )
+        if side_humerus:
+            diagnostics["side_humerus_evidence"] = side_humerus
+    anchors = _anchors(groups, superior_axis(matrix))
     diagnostics["side_source"] = "request_only" if len(anchors) == 1 else "bilateral_lps"
     source = sitk.GetArrayViewFromImage(raw)
     numbers = tuple(item[0] for item in ids)

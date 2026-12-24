@@ -60,7 +60,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 - 肩关节使用 `humerus_left`、`scapula_left`、`clavicula_left` 及对应的 `_right` 标签。每侧用肱骨和肩胛骨定向，两种 VRT 都显示同侧可见的锁骨和肩胛骨。
 
 - 单骨使用 `humerus_left`、`humerus_right`、`femur_left`、`femur_right` 中与请求同侧的一项。模型应同时提供左右标签定义，实际扫描可以只有一侧。
-- 双骨用 `ulna`、`radius` 或 `tibia`、`fibula`。两根骨均为必要目标。同次 952 分割的腕骨和同侧肱骨可帮助判定肘腕方向，不作为前臂的切片目标。无独立侧标的单侧输入按请求侧出片。
+- 双骨用 `ulna`、`radius` 或 `tibia`、`fibula`。两根骨均为必要目标。同次分割的带侧别肱骨或股骨只作请求侧冲突核验，不作为无侧别双骨的切片目标。所有左右部位在第三阶段发现可靠的对侧主体而请求侧缺失时直接失败，不发布错误侧别结果。完全无侧别证据的局部专扫仍沿用请求侧，不按坐标原点猜侧别。
 - 手的腕、掌、指分别为 `carpal`、`metacarpal`、`phalanges_hand`，足的跗、跖、趾分别为 `tarsal`、`metatarsal`、`phalanges_feet`。每侧需要三类骨群，标签没有侧别。
 - 腕、踝在两骨后分别加 `carpal`、`tarsal`，肘只用 `elbow_bones`。全手按本侧 `humerus_left/right`、尺桡骨、腕骨、`metacarpal`、`phalanges_hand` 排列。全腿按本侧 `femur_left/right`、`patella`、胫腓骨、跗骨、`metatarsal`、`phalanges_feet` 排列。左右别名二选一，全部角色必需。
 

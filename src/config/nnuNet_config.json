@@ -11,10 +11,24 @@
     "acceleration_scheme": "scheme6",
     "export_resampling_device_by_model": {
         "292": "gpu",
+        "295": "gpu",
         "315": "gpu",
+        "701": "gpu",
         "901": "gpu",
         "902": "gpu",
-        "903": "gpu"
+        "903": "gpu",
+        "930": "gpu",
+        "931": "gpu",
+        "936": "gpu",
+        "942": "gpu",
+        "943": "gpu",
+        "948": "gpu",
+        "952": "gpu",
+        "953": "gpu",
+        "954": "gpu",
+        "955": "gpu",
+        "956": "gpu",
+        "957": "gpu"
     },
     "inference_timeout_seconds": 1800.0,
     "inference_timeout_seconds_by_model": {

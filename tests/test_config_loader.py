@@ -59,6 +59,35 @@ class ConfigLoaderTest(unittest.TestCase):
             30.0,
         )
 
+    def test_default_gpu_resampling_map_covers_enabled_model_routes(self):
+        """所有启用部位路由到的模型都必须显式请求 GPU 重采样。"""
+
+        root = Path(__file__).resolve().parents[1]
+        nnunet_config = json.loads(
+            (root / "src/config/nnuNet_config.json").read_text(encoding="utf-8")
+        )
+        slice_part_config = json.loads(
+            (root / "src/config/slice_part_config.json").read_text(encoding="utf-8")
+        )
+
+        model_ids = set()
+        for part in slice_part_config["slice_parts"].values():
+            if not part.get("enabled", True):
+                continue
+            for rules in part.get("model_rules", {}).values():
+                for rule in rules:
+                    for model_key in ("specific_model", "broad_model"):
+                        model = rule.get(model_key)
+                        if model:
+                            model_ids.add(str(model["model_id"]))
+
+        mapping = nnunet_config["export_resampling_device_by_model"]
+        self.assertEqual(
+            {model_id: mapping.get(model_id) for model_id in model_ids},
+            {model_id: "gpu" for model_id in model_ids},
+        )
+        self.assertEqual(mapping.get("315"), "gpu")
+
     def test_explicit_empty_defaults_do_not_read_repository_files(self):
         """显式空默认配置必须保持为空，不得回退读取仓库文件。"""
 

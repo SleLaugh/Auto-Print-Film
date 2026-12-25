@@ -22,8 +22,8 @@ def test_vrt_round_trip_and_request_validation():
 
 def test_vrt_ignores_unused_mpr_parameters():
     plane = config(
-        SliceThickness="not-used",
-        SliceSpacing=-3,
+        SliceThickness=1.0,
+        SliceSpacing=1.0,
         WindowPresets=["不存在的窗位"],
     )
 
@@ -31,6 +31,10 @@ def test_vrt_ignores_unused_mpr_parameters():
     assert plane.slice_thickness is None
     assert plane.slice_spacing is None
     assert plane.window_presets == []
+    assert plane.requested_slice_thickness == 1.0
+    assert plane.requested_slice_spacing == 1.0
+    assert "SliceThickness" not in plane.to_dict()
+    assert "SliceSpacing" not in plane.to_dict()
 
 
 @pytest.mark.parametrize("change", [

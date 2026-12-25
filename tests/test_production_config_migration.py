@@ -69,8 +69,7 @@ def test_production_parts_keep_models_pose_and_capabilities(migrated_config, par
     assert migrated["model_rules"] == {
         study: [{
             "scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
-            "specific_model": {k: v for k, v in rules[0].items() if k != "scan_thickness_range_mm"},
-            "broad_model": None,
+            **{k: v for k, v in rules[0].items() if k != "scan_thickness_range_mm"},
         }]
         for study, rules in legacy["model_rules"].items()
     }

@@ -72,6 +72,37 @@ class ReportingPlaneConfigsTest(unittest.TestCase):
                 }
             ])
 
+    def test_vrt_delivery_report_echoes_requested_sampling_values(self):
+        """VRT 计算不使用采样网格，但交付报告必须回显服务端原值。"""
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            request = Request.from_dict({
+                "dicom_dir": "/tmp/dicom",
+                "output_dir": temp_dir,
+                "ScanThickness": 1.0,
+                "plane_configs": [{
+                    "Plane": "横状位",
+                    "SliceType": "VRT",
+                    "RenderMode": "骨骼灰度",
+                    "SliceThickness": 1.0,
+                    "SliceSpacing": 1.0,
+                    "SliceImageCount": 12,
+                    "FillPercent": 80,
+                    "WindowPresets": [],
+                }],
+            })
+
+            plane = ReportingStage()._build_delivery_report(
+                ProcessingContext(request),
+            )["PlaneList"][0]
+
+            self.assertEqual(plane["SliceType"], "VRT")
+            self.assertEqual(plane["RenderMode"], "骨骼灰度")
+            self.assertEqual(plane["SliceThickness"], 1.0)
+            self.assertEqual(plane["SliceSpacing"], 1.0)
+            self.assertEqual(plane["SliceImageCount"], 12)
+            self.assertEqual(plane["FillPercent"], 80)
+
     def test_delivery_report_preserves_fill_percent_json_number_type(self):
         """真实落盘报告中的整数比例不能带 .0，省略/null 不新增字段。"""
 

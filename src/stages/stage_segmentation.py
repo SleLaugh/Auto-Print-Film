@@ -149,33 +149,9 @@ class SegmentationStage(BaseStage):
         return options
 
     def bind_slice_part_config(self, config: Mapping[str, Any]) -> None:
-        """建阶段和绑定每次任务的配置快照时，都先检查模型结构与共享缓存的参数。"""
+        """建阶段和绑定每次任务的配置快照时，校验模型结构。"""
         validate_slice_part_config(config)
-        self._validate_broad_model_cache(config)
         self._slice_part_config = config
-
-    def _validate_broad_model_cache(self, config: Mapping[str, Any]) -> None:
-        """本地分割目录以模型 ID 命名，宽泛模型跨入口共用时须对应同一套权重。"""
-        rules = [
-            rule
-            for part in config["slice_parts"].values()
-            if part["enabled"]
-            for mappings in part["model_rules"].values()
-            for rule in mappings
-        ]
-        broad_models = [rule["broad_model"] for rule in rules if rule.get("broad_model") is not None]
-        if not broad_models:
-            return
-        # 先登记宽泛模型，再核对同号默认模型。仅用于默认入口的 ID 维持原行为。
-        shared = {model["model_id"]: self._model_options(model) for model in broad_models}
-        specific_models = [rule.get("specific_model", rule) for rule in rules]
-        for model in [*broad_models, *specific_models]:
-            model_id = model["model_id"]
-            if model_id in shared and self._model_options(model) != shared[model_id]:
-                raise ValueError(
-                    f"broad_model {model_id} 与同号模型共用分割缓存，"
-                    "configuration、fold、plans 和 input_orientation 的生效值必须一致"
-                )
 
     def effective_nnunet_config(self):
         """手工构造八阶段时，缓存按分割阶段实际加载的模型与推理设置建立身份。"""
@@ -223,7 +199,7 @@ class SegmentationStage(BaseStage):
         )
         DebugLog(
             f"    切割部位: {slice_part}, 检查类型: {study_type}, "
-            f"扫描厚度: {scan_thickness:.3f}mm, 宽泛 Tag: {getattr(request, 'is_broad_tag', False)} "
+            f"扫描厚度: {scan_thickness:.3f}mm "
             f"-> 模型ID: {dataset_id}"
         )
 
@@ -446,7 +422,6 @@ class SegmentationStage(BaseStage):
             slice_part=self._enum_value(request.slice_part),
             study_type=self._enum_value(request.study_type),
             scan_thickness=request.scan_thickness,
-            is_broad_tag=getattr(request, "is_broad_tag", False),
         )
 
     def _match_model(
@@ -454,15 +429,13 @@ class SegmentationStage(BaseStage):
         slice_part: str,
         study_type: str,
         scan_thickness: float,
-        *,
-        is_broad_tag: bool = False,
     ) -> Dict[str, Any]:
-        """按部位、检查类型、层厚和本次入口选模，再补齐该模型的推理参数。"""
+        """按部位、检查类型和扫描层厚选模，再补齐推理参数。"""
 
         normalized_scan_thickness = self._normalize_scan_thickness(scan_thickness)
         model_mapping = match_model_rule(
             self._slice_part_config, slice_part, (study_type or "").strip(),
-            normalized_scan_thickness, is_broad_tag=is_broad_tag,
+            normalized_scan_thickness,
         )
         thickness_range = model_mapping['scan_thickness_range_mm']
         model_id = model_mapping['model_id']

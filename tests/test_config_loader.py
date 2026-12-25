@@ -76,10 +76,7 @@ class ConfigLoaderTest(unittest.TestCase):
                 continue
             for rules in part.get("model_rules", {}).values():
                 for rule in rules:
-                    for model_key in ("specific_model", "broad_model"):
-                        model = rule.get(model_key)
-                        if model:
-                            model_ids.add(str(model["model_id"]))
+                    model_ids.add(str(rule["model_id"]))
 
         mapping = nnunet_config["export_resampling_device_by_model"]
         self.assertEqual(

@@ -121,19 +121,9 @@ dotnet publish \
 
 Worker 从 `DicomSliceConfig.DicomSlice` 读取切割规则和并发配置，按医院代码从 `DicomSlicePresetConfig.DicomSlicePreset` 读取窗位 `WindowPresets` 和部位映射 `BodyPartMappings`。修改前备份完整对象，保留其他字段。
 
-### 宽泛 Tag 升级顺序
+### 任务协议升级
 
-2026-12-23 已提交下列版本。数据库升级和任务联调仅在隔离环境验证，未发布到现场。
-
-1. 更新 AutoPrintFilm 程序和部位配置（Git `93fc210`），确认 `--help` 列出 `--is_broad_tag`。新版 Worker 会显式传入 `true` 或 `false`，旧版 Python 程序无法解析该参数。
-2. 使用数据库项目 SVN `r25197` 中的升级脚本。在已经完成 `FilmSliceRecord` 更名的每个医院业务库执行 `20261223_01 FilmSliceRecord 增加IsBroadTag.sql`。在 `ElinCloudBasic` 执行 `20261223_02 Proc_CreateHospitalDB 更新.sql`，用于以后新建医院库。两个脚本都在 `ElincloudScript/Sql Server/2026/12月/`。
-3. 更新 Web 和切割 Worker（SVN `r25198`）、PC 客户端（SVN `r25199`）后，再到本院“部位映射配置”逐条勾选。PC 从 `r25201` 起将“是否宽泛 Tag”更名为“是否宽泛部位”。旧客户端保存窗位时也会重写映射，可能丢失该标记。旧配置和升级前已存在的任务默认使用专项模型。
-
-验收时用同一检查部位的两条对照，分别勾选和取消勾选，核对[新任务的标记和命令行](superpowers/architecture/2026-12-23-四肢统一分割与部位筛选设计.md#服务端任务如何保留宽泛标记)。再核对 Python 实际选中的模型。宽泛配置留空时，两条路径应使用同一专项模型。
-
-同期服务端 SVN `r25200` 补充了 [CT 默认切割规则](#ct-默认切割规则)，不改变宽泛标记。Git `77ef9ba` 收录了本次跨项目接入说明和验证记录。
-
-服务端从 `r25203` 起在部位映射为空时补入的默认对照中新增 `LUNG → 肺`，并将 `EXTREMITY` 从“骨盆”改为“四肢”。这些默认对照均未勾选宽泛部位。已有非空对照不会自动更新，升级时按医院实际配置核对。
+服务端、PC 客户端和 AutoPrintFilm 程序必须同步更新。任务只传递 `SlicePart`、`StudyType`、`ScanThickness`、切片方案和窗位配置，Worker 不再添加入口分流参数。已有医院库执行数据库项目中的 `20261225_01 FilmSliceRecord 清理已废弃列.sql`，随后更新服务端、PC 客户端和 Python 程序。新建医院库过程已同步移除该列。
 
 ### 多检查部位升级顺序
 
@@ -149,7 +139,7 @@ WHERE CHARINDEX('|', StudyPartName COLLATE Latin1_General_100_BIN2) > 0;
 ```
 
 1. 在每个医院业务库依次执行 `20261223_03 SlicePlanConfig 扩展检查部位.sql` 和 `20261223_04 LayoutTemplate 扩展检查部位.sql`。脚本调用已有的 `dbo.ModifyColumnAndDescription`，将两列 `StudyPartName` 扩为 `VARCHAR(MAX)`，保留非空约束和空字符串默认值。旧单值无需回填。
-2. 在 `ElinCloudBasic` 执行 `20261223_05 Proc_CreateHospitalDB 更新.sql`。该版本包含当天 `_02` 的宽泛标记，后续新建医院库使用新列宽。切割任务仍只记录实际命中的单个检查部位。
+2. 在 `ElinCloudBasic` 执行数据库项目中最新的 `Proc_CreateHospitalDB` 更新脚本，后续新建医院库使用当前表结构。切割任务仍只记录实际命中的单个检查部位。
 3. 更新服务端 Web、切割 Worker 和 PC 客户端后，再保存多选方案。同步更新胶片工作站，核对多部位模板名称旁的适用部位及切换取图。旧版 Worker 按整个字符串比较，会漏掉多值方案。此项功能不改变 Python 入参。
 
 核对[方案及模板的适用范围](superpowers/architecture/2026-07-08-状位配置请求设计.md#跨检查部位共用切割方案和模板)。例如把同一条颈椎方案用于“椎”和“颈椎”，分别从两个入口建任务，核对相同的方案 ID、相同的模板 ID 及各自序列的成片。
@@ -425,7 +415,7 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 }
 ```
 
-`slice_part_config.json` 的每条层厚规则把原有模型参数放入 `specific_model`，`broad_model` 初始为 `null`。仅当本次宽泛标记为真且有对应宽泛模型时才切换。旧版平铺参数由新程序按专项读取，使用新结构前须先更新程序。两个模型各自覆盖全局默认值。
+`slice_part_config.json` 的每条层厚规则直接保存一套模型参数。
 `configuration` 覆盖 `_configuration`，`fold` 覆盖 `_fold`，`plans` 覆盖 `_plans`。
 省略某个字段就继承对应默认值；模型对象中只填写 `model_id` 时，三个字段全部继承。
 自定义字段须与该模型的训练结果一致；`fold: "all"` 需要实际存在

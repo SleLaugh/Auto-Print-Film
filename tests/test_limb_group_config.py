@@ -61,7 +61,7 @@ def test_complete_limb_group_region(config, part, model, labels):
     settings = config["slice_parts"][part]
     assert settings["model_rules"] == {
         "CT": [{"scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
-                "specific_model": {"model_id": model}, "broad_model": None}],
+                "model_id": model}],
     }
     localization = settings["localization"]
     assert localization["pose"] == {

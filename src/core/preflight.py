@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
-from src.config import AppConfig, load_slice_part_config, match_model_rule
+from src.config import AppConfig
 from src.runtime import resolve_application_path
 
 from .capabilities import CapabilityRegistry
@@ -51,16 +51,6 @@ class PreflightValidator:
             registry = self.registry or CapabilityRegistry.current(config.slice_part_config or None)
             model_request = request.model_request() if getattr(request, "has_original", False) else request
             registry.validate(model_request)
-            if getattr(model_request, "is_broad_tag", False):
-                # 按本次区间检查宽泛请求。宽泛项为空时同样允许使用专项模型。
-                try:
-                    match_model_rule(
-                        config.slice_part_config or load_slice_part_config(),
-                        model_request.slice_part.value, model_request.study_type.value,
-                        float(model_request.scan_thickness), is_broad_tag=True,
-                    )
-                except ValueError as error:
-                    raise RequestValidationError(str(error)) from error
         input_path = Path(request.dicom_dir).expanduser().resolve()
         output_path = Path(request.output_dir).expanduser().resolve()
         if not input_path.exists() or not input_path.is_dir():

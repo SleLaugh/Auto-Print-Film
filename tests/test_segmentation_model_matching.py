@@ -29,7 +29,7 @@ class SegmentationModelMatchingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.config = json.loads(PART_CONFIG_PATH.read_text(encoding="utf-8"))
-        cls.config["slice_parts"]["腰椎"]["model_rules"]["CT"][0]["specific_model"].update({
+        cls.config["slice_parts"]["腰椎"]["model_rules"]["CT"][0].update({
             "model_id": 29222, "configuration": "3d_lowres", "fold": "all",
             "plans": "nnUNetPlans_Lowres3mm",
         })
@@ -57,8 +57,6 @@ class SegmentationModelMatchingTest(unittest.TestCase):
                 with self.subTest(part=part, thickness=thickness):
                     model = stage._match_model(part, "CT", thickness)
                     self.assertEqual(model["model_id"], model_id)
-                    self.assertEqual(model, stage._match_model(part, "CT", thickness, is_broad_tag=False))
-                    self.assertEqual(model, stage._match_model(part, "CT", thickness, is_broad_tag=True))
                     self.assertEqual((model["min_scan_thickness"], model["max_scan_thickness"]), (0.1, 5.0))
             for thickness in (0, 0.09999, 5.00001, 6.0):
                 with self.subTest(part=part, thickness=thickness):
@@ -79,8 +77,12 @@ class SegmentationModelMatchingTest(unittest.TestCase):
             for mappings in part["model_rules"].values():
                 for mapper in mappings:
                     self.assertNotIn("scan_thickness", mapper)
-                    self.assertEqual(set(mapper), {"scan_thickness_range_mm", "specific_model", "broad_model"})
-                    self.assertIsNone(mapper["broad_model"])
+                    self.assertIn("scan_thickness_range_mm", mapper)
+                    self.assertIn("model_id", mapper)
+                    self.assertTrue(set(mapper) <= {
+                        "scan_thickness_range_mm", "model_id", "configuration", "fold", "plans",
+                        "input_orientation",
+                    })
 
     def test_custom_model_ranges_preserve_gaps_and_closed_endpoints(self):
         mappings = [

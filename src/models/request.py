@@ -156,15 +156,15 @@ class PlaneConfig:
                 self.render_mode = VRTRenderMode(self.render_mode)
             except ValueError as exc:
                 raise ValueError(f"未知的 VRT RenderMode：{self.render_mode}") from exc
-        if self.slice_type == SliceType.VRT:
-            # VRT 不消费 MPR 的层厚、层间距和窗位。直接构造时也统一丢弃，
-            # 避免这些字段进入报告或后续阶段。
-            self.slice_thickness = None
-            self.slice_spacing = None
-            self.window_presets = []
+        # 先保存服务端传入的原始采样参数。VRT 计算不消费层厚和层间距，
+        # 但交付报告仍须按原值回显，供服务端匹配切割方案。
         self.requested_slice_thickness = self.slice_thickness
         self.requested_slice_spacing = self.slice_spacing
         self.requested_slice_image_count = self.slice_image_count
+        if self.slice_type == SliceType.VRT:
+            self.slice_thickness = None
+            self.slice_spacing = None
+            self.window_presets = []
         if (
             not isinstance(self.slice_thickness, bool)
             and self.slice_thickness == 0
@@ -191,8 +191,8 @@ class PlaneConfig:
         """
         slice_type = SliceType(data.get('SliceType', SliceType.MPR.value))
         is_vrt = slice_type == SliceType.VRT
-        thickness = None if is_vrt else data.get('SliceThickness')
-        spacing = None if is_vrt else data.get('SliceSpacing')
+        thickness = data.get('SliceThickness')
+        spacing = data.get('SliceSpacing')
         image_count = data.get('SliceImageCount')
         if 'line_extent_mode' in data:
             raise ValueError("line_extent_mode 已移除，请使用 FillPercent；省略时不缩放，平面成片仍裁上下空白")
@@ -278,13 +278,8 @@ class Request:
     cache_dir: str = ""
     # 同一检查下各序列的母目录；只有启用跨序列复用时才扫描其缓存。
     series_cache_parent: str = ""
-    # 标记本次命中的 Tag 对照。同一切割部位可来自不同入口。
-    is_broad_tag: bool = False
-
     def __post_init__(self) -> None:
         # 兼容代码内直接传入字典的调用方，同时确保后续阶段拿到统一实体。
-        if not isinstance(self.is_broad_tag, bool):
-            raise ValueError("IsBroadTag 必须是布尔值")
         self.slice_part = _identifier(SlicePartEnum, self.slice_part, self.original_only)
         self.study_type = _identifier(StudyTypeEnum, self.study_type, self.original_only)
         self.window_presets = parse_window_presets(self.window_presets)
@@ -336,8 +331,6 @@ class Request:
             ]
         if self.cache_dir:
             data['cache_dir'] = str(self.cache_dir)
-        if self.is_broad_tag:
-            data['IsBroadTag'] = True
         if self.series_cache_parent:
             data['series_cache_parent'] = str(self.series_cache_parent)
         return data
@@ -366,8 +359,6 @@ class Request:
                 "外部请求包含已移除字段: "
                 + ", ".join(present_removed_fields)
             )
-        if 'is_broad_tag' in data:
-            raise ValueError("外部请求请使用 IsBroadTag，不能使用 is_broad_tag")
         if 'ScanThickness' not in data:
             raise ValueError("外部请求缺少必填字段: ScanThickness")
 
@@ -380,7 +371,6 @@ class Request:
             slice_part=data.get('SlicePart', SlicePartEnum.腰椎.value),
             study_type=data.get('StudyType', StudyTypeEnum.CT.value),
             scan_thickness=_parse_scan_thickness(data['ScanThickness']),
-            is_broad_tag=data.get('IsBroadTag', False),
             # 未提供 plane_configs 时使用默认横状位骨窗配置。
             plane_configs=[
                 PlaneConfig.from_dict(item)
@@ -415,8 +405,6 @@ class Request:
             return False, "cache_dir 必须是路径字符串"
         if not isinstance(self.series_cache_parent, (str, Path)):
             return False, "series_cache_parent 必须是路径字符串"
-        if not isinstance(self.is_broad_tag, bool):
-            return False, "IsBroadTag 必须是布尔值"
         if isinstance(self.scan_thickness, bool):
             return False, "ScanThickness 必须是非负有限数值"
         try:

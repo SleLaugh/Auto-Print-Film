@@ -68,14 +68,6 @@ class ReportArgumentParser(argparse.ArgumentParser):
         raise ArgumentParseError(message)
 
 
-def _parse_broad_tag(value: str) -> bool:
-    """兼容调用方输出的 True/False，拒绝含义不明的值。"""
-    normalized = value.lower()
-    if normalized not in {"true", "false"}:
-        raise argparse.ArgumentTypeError("必须为 true 或 false")
-    return normalized == "true"
-
-
 def parse_arguments():
     """
     解析命令行参数函数
@@ -130,14 +122,6 @@ def parse_arguments():
         type=float,
         required=True,
         help='当前原始扫描层厚，单位 mm，用于按区间匹配模型'
-    )
-
-    parser.add_argument(
-        '--is_broad_tag',
-        type=_parse_broad_tag,
-        metavar='{true,false}',
-        default=False,
-        help='本次 Tag 对照是否为宽泛入口，默认 false。仅传 true 且已配置宽泛模型时切换，否则用专项模型',
     )
 
     parser.add_argument(
@@ -291,7 +275,6 @@ def main(*, startup_error=None):
             'slice_part': args.slice_part,
             'study_type': args.study_type,
             'scan_thickness': args.scan_thickness,
-            'is_broad_tag': getattr(args, 'is_broad_tag', False),
         }
         if plane_configs is not None:
             request_kwargs['plane_configs'] = plane_configs

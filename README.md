@@ -309,13 +309,10 @@ Windows 示例：
     "CT": [
       {
         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-        "specific_model": {
-          "model_id": 123,
-          "configuration": "3d_lowres",
-          "fold": "all",
-          "plans": "nnUNetPlans_Custom"
-        },
-        "broad_model": null
+        "model_id": 123,
+        "configuration": "3d_lowres",
+        "fold": "all",
+        "plans": "nnUNetPlans_Custom"
       }
     ]
   }
@@ -328,7 +325,7 @@ Windows 示例：
 | `fold` | `_fold` | `-f` |
 | `plans` | `_plans` | `-p` |
 
-专项模型和宽泛模型独立继承全局参数。示例模型 `123` 使用自己的 `3d_lowres / all / nnUNetPlans_Custom`。若只填写 `configuration`，`fold` 和 `plans` 仍继承默认。
+规则中的模型参数独立继承全局默认值。示例模型 `123` 使用自己的 `3d_lowres / all / nnUNetPlans_Custom`。若只填写 `configuration`，`fold` 和 `plans` 仍继承默认。
 全局也未填写时，内建默认分别为 `3d_fullres`、`0`、`nnUNetPlans`。
 `plans` 是训练计划名称，方案内容保存在模型目录的 `plans.json`；`fold=all` 加载
 单独训练的 `fold_all/checkpoint_final.pth`，不表示自动合并所有数字 fold。
@@ -394,11 +391,7 @@ Windows PowerShell：
 python main.py -i D:\data\dicom_dir -o D:\data\output_dir --slice_part 腰椎 --study_type CT --scan_thickness 3.0
 ```
 
-`--is_broad_tag true|false` 可选，表示本次命中的医院 Tag 对照是否宽泛。所有模型部位共用此参数，服务端无需维护模型 ID。纯 ORIGINAL 跳过选模。
-
-- `FOOT → 足部 → 左足` 省略该参数或传 `false`，沿用左足当前模型 955。
-- `EXTR → 足部 → 左足` 传 `true`，在左足命中的层厚区间内优先使用 [`broad_model`](src/config/README.md#model_rules)。该项省略或为 `null` 时使用 `specific_model`。两种入口都只出左足。
-- 当前未配置四肢宽泛权重，两种入口均选 955。若宽泛配置有误、推理时缺少权重或推理失败，任务报错，不自动改用专项模型。
+纯 ORIGINAL 请求跳过模型选择，其他请求按切割部位、检查类型和扫描层厚匹配唯一模型。
 
 可以通过 `-c`（cache）指定持久化缓存根目录。第一阶段写入并复用 `-c/nifti/`，第二阶段
 按模型 ID 写入并复用 `-c/<model_id>/segmentation/`。例如颈椎 CT 选中模型 `292` 时，

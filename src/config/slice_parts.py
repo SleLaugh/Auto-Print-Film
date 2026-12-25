@@ -212,7 +212,7 @@ _MODEL_FIELDS = {"model_id", "configuration", "fold", "plans", "input_orientatio
 
 
 def _validate_model_settings(mapping: Mapping[str, Any], path: str) -> None:
-    """默认模型和宽泛模型分别校验，不能从另一模型补齐 ID 或推理参数。"""
+    """校验一套模型的 ID 和推理参数覆盖。"""
 
     model_id = mapping.get("model_id")
     if isinstance(model_id, bool) or not isinstance(model_id, int) or model_id <= 0:
@@ -238,26 +238,10 @@ def _validate_model_settings(mapping: Mapping[str, Any], path: str) -> None:
 
 
 def _validate_rule_models(rule: Mapping[str, Any], path: str) -> None:
-    """每个区间需要专项模型。旧规则平铺的参数仅作为专项，禁止新旧写法混用。"""
+    """每个扫描层厚区间只配置一套模型。"""
 
-    fields = {"scan_thickness_range_mm", "broad_model"}
-    if "model_id" in rule and "specific_model" not in rule:
-        _reject_unknown_fields(rule, fields | _MODEL_FIELDS, path)
-        _validate_model_settings(rule, path)
-    else:
-        _reject_unknown_fields(rule, fields | {"specific_model"}, path)
-        specific = rule.get("specific_model")
-        if not isinstance(specific, Mapping):
-            raise ValueError(f"{path}.specific_model 必须是对象")
-        _reject_unknown_fields(specific, _MODEL_FIELDS, f"{path}.specific_model")
-        _validate_model_settings(specific, f"{path}.specific_model")
-
-    broad = rule.get("broad_model")
-    if broad is not None:
-        if not isinstance(broad, Mapping):
-            raise ValueError(f"{path}.broad_model 必须是对象或 null")
-        _reject_unknown_fields(broad, _MODEL_FIELDS, f"{path}.broad_model")
-        _validate_model_settings(broad, f"{path}.broad_model")
+    _reject_unknown_fields(rule, {"scan_thickness_range_mm"} | _MODEL_FIELDS, path)
+    _validate_model_settings(rule, path)
 
 
 def _validate_model_mappings(
@@ -756,13 +740,8 @@ def match_model_rule(
     slice_part: str,
     study_type: str,
     scan_thickness: float,
-    *,
-    is_broad_tag: bool = False,
 ) -> Dict[str, Any]:
-    """先匹配唯一层厚区间。仅宽泛请求且该区间已配置宽泛模型时切换。"""
-
-    if not isinstance(is_broad_tag, bool):
-        raise ValueError("IsBroadTag 必须是布尔值")
+    """按部位、检查类型和扫描层厚匹配唯一模型规则。"""
     scan_thickness = _non_negative_finite_number(scan_thickness, "ScanThickness")
     mappings = model_mappings_for(config, slice_part, study_type)
     # 防止直接注入或运行前修改配置后，重叠区间被按顺序误选。
@@ -770,11 +749,8 @@ def match_model_rule(
     for mapping in mappings:
         bounds = mapping["scan_thickness_range_mm"]
         if bounds["min"] <= scan_thickness <= bounds["max"]:
-            # 校验已经排除了空对象。仅缺省或 null 回到本区间专项模型。
-            broad = mapping.get("broad_model")
-            settings = broad if is_broad_tag and broad is not None else mapping.get("specific_model", mapping)
             return {
-                **{key: value for key, value in settings.items() if key in _MODEL_FIELDS},
+                **{key: value for key, value in mapping.items() if key in _MODEL_FIELDS},
                 "scan_thickness_range_mm": dict(bounds),
             }
 

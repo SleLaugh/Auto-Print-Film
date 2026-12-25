@@ -178,7 +178,7 @@ class SegmentationFailureReportTest(unittest.TestCase):
                 self.assertIn(cause, str(error))
                 self.assertNotIn(secondary, str(error))
 
-    def test_missing_dataset_in_stdout_still_uses_specific_model_diagnosis(self):
+    def test_missing_dataset_in_stdout_still_uses_model_diagnosis(self):
         error = SegmentationStage._describe_inference_failure(
             292, 1, self.WORKER_FAILURE, {"nnUNet_results": "/models/results"},
             stdout=self.missing_trace(292),

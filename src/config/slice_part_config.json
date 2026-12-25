@@ -121,6 +121,7 @@
         },
         "左肩关节带肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -160,6 +161,7 @@
         },
         "左肩关节不带肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -199,6 +201,7 @@
         },
         "右肩关节带肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -238,6 +241,7 @@
         },
         "右肩关节不带肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -277,6 +281,7 @@
         },
         "左肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -315,6 +320,7 @@
         },
         "右肱骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -353,6 +359,7 @@
         },
         "左股骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -391,6 +398,7 @@
         },
         "右股骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -429,6 +437,7 @@
         },
         "左尺桡骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -467,6 +476,7 @@
         },
         "右尺桡骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -505,6 +515,7 @@
         },
         "左胫腓骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -543,6 +554,7 @@
         },
         "右胫腓骨": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -581,6 +593,7 @@
         },
         "左手": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -619,6 +632,7 @@
         },
         "右手": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -657,6 +671,7 @@
         },
         "左足": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -695,6 +710,7 @@
         },
         "右足": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -733,6 +749,7 @@
         },
         "左腕关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -771,6 +788,7 @@
         },
         "右腕关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -809,6 +827,7 @@
         },
         "左踝关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -847,6 +866,7 @@
         },
         "右踝关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -885,6 +905,7 @@
         },
         "左肘关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -923,6 +944,7 @@
         },
         "右肘关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -961,6 +983,7 @@
         },
         "左全手": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -999,6 +1022,7 @@
         },
         "右全手": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -1037,6 +1061,7 @@
         },
         "左全腿": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -1075,6 +1100,7 @@
         },
         "右全腿": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -1113,6 +1139,7 @@
         },
         "左膝关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {
@@ -1151,6 +1178,7 @@
         },
         "右膝关节": {
             "enabled": true,
+            "vrt_resolution": 1024,
             "model_rules": {
                 "CT": [
                     {

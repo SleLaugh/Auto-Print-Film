@@ -156,6 +156,12 @@ class PlaneConfig:
                 self.render_mode = VRTRenderMode(self.render_mode)
             except ValueError as exc:
                 raise ValueError(f"未知的 VRT RenderMode：{self.render_mode}") from exc
+        if self.slice_type == SliceType.VRT:
+            # VRT 不消费 MPR 的层厚、层间距和窗位。直接构造时也统一丢弃，
+            # 避免这些字段进入报告或后续阶段。
+            self.slice_thickness = None
+            self.slice_spacing = None
+            self.window_presets = []
         self.requested_slice_thickness = self.slice_thickness
         self.requested_slice_spacing = self.slice_spacing
         self.requested_slice_image_count = self.slice_image_count
@@ -183,8 +189,10 @@ class PlaneConfig:
         CLI 和外部接口传入的是字符串值；这里统一转换成枚举，后续阶段
         就不需要反复处理字符串合法性。
         """
-        thickness = data.get('SliceThickness')
-        spacing = data.get('SliceSpacing')
+        slice_type = SliceType(data.get('SliceType', SliceType.MPR.value))
+        is_vrt = slice_type == SliceType.VRT
+        thickness = None if is_vrt else data.get('SliceThickness')
+        spacing = None if is_vrt else data.get('SliceSpacing')
         image_count = data.get('SliceImageCount')
         if 'line_extent_mode' in data:
             raise ValueError("line_extent_mode 已移除，请使用 FillPercent；省略时不缩放，平面成片仍裁上下空白")
@@ -199,8 +207,11 @@ class PlaneConfig:
                 spacing,
                 "层间距",
             ),
-            window_presets=[str(value) for value in data.get('WindowPresets', [])],
-            slice_type=SliceType(data.get('SliceType', SliceType.MPR.value)),
+            window_presets=(
+                [] if is_vrt
+                else [str(value) for value in data.get('WindowPresets', [])]
+            ),
+            slice_type=slice_type,
             fill_percent=parse_fill_percent(data.get('FillPercent')),
             slice_image_count=_parse_optional_positive_integer(
                 image_count,
@@ -432,9 +443,8 @@ class Request:
                     VRTRenderMode.require_available(plane_config.render_mode)
                 except ValueError as exc:
                     return False, str(exc)
-                if (plane_config.slice_thickness is not None or plane_config.slice_spacing is not None
-                        or plane_config.window_presets):
-                    return False, "VRT 请移除层厚、层间距和窗位"
+                # VRT 不使用 MPR 的层厚、层间距和窗位。调用方复用同一套状位
+                # 参数时直接忽略这些字段，不因冗余参数阻断整项请求。
                 continue
             if plane_config.render_mode is not None:
                 return False, "RenderMode 仅适用于 VRT"

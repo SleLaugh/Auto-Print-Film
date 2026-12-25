@@ -20,9 +20,22 @@ def test_vrt_round_trip_and_request_validation():
     assert "SliceThickness" not in plane.to_dict()
 
 
+def test_vrt_ignores_unused_mpr_parameters():
+    plane = config(
+        SliceThickness="not-used",
+        SliceSpacing=-3,
+        WindowPresets=["不存在的窗位"],
+    )
+
+    assert Request("in", "out", plane_configs=[plane]).validate() == (True, None)
+    assert plane.slice_thickness is None
+    assert plane.slice_spacing is None
+    assert plane.window_presets == []
+
+
 @pytest.mark.parametrize("change", [
     {"SliceImageCount": n} for n in (0, -1, 1.5, True, None)
-] + [{"RenderMode": "unknown"}, {"SliceThickness": 2}])
+] + [{"RenderMode": "unknown"}])
 def test_invalid_vrt_request(change):
     try:
         plane = config(**change)

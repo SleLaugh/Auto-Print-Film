@@ -26,6 +26,7 @@ from .context import ProcessingContext
 from .delivery_report import (
     REPORT_FILE_NAME,
     build_status_report,
+    format_error_message,
     write_failure_report,
     write_report,
 )
@@ -308,11 +309,12 @@ class Pipeline:
                         f"[Pipeline] 阶段 {index + 1}/{len(stages)} 执行失败\n"
                         f"阶段标识: {stage.name}\n"
                         f"阶段职责: {stage_label}\n"
-                        f"错误原因: {error or type(error).__name__}",
+                        "错误原因: "
+                        f"{format_error_message(request.slice_part, str(error) or type(error).__name__)}",
                         error,
                     )
                     context.add_error(stage.name, error)
-                    record.fail(self._serialize_error(error, stage.name))
+                    record.fail(self._serialize_error(error, stage.name, request.slice_part))
                     for remaining in stages[index + 1:]:
                         pending = context.stage_records[remaining.name]
                         if pending.status is StageStatus.PENDING:
@@ -420,15 +422,16 @@ class Pipeline:
         return datetime.now().astimezone().isoformat()
 
     @staticmethod
-    def _serialize_error(error: Exception, stage: str) -> dict:
+    def _serialize_error(error: Exception, stage: str, slice_part: Any = None) -> dict:
         """保留已知标准错误；把未知异常包装成稳定的 UNEXPECTED_ERROR。"""
         if isinstance(error, FrameworkError):
             data = error.to_dict()
             data["stage"] = data["stage"] or stage
+            data["message"] = format_error_message(slice_part, data.get("message"))
             return data
         return {
             "code": "UNEXPECTED_ERROR",
-            "message": str(error),
+            "message": format_error_message(slice_part, str(error)),
             "stage": stage,
             "retryable": False,
             "details": {"exception": type(error).__name__},

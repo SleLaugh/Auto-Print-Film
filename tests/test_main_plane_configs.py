@@ -270,7 +270,7 @@ class MainPlaneConfigsTest(unittest.TestCase):
 
         self.assertEqual(exit_code, 130)
         self.assertFalse(report["Success"])
-        self.assertEqual(report["Message"], "任务被中断")
+        self.assertEqual(report["Message"], "颈椎：任务被中断")
         self.assertEqual(report["SlicePart"], "颈椎")
         self.assertEqual(report["PlaneList"], [])
 

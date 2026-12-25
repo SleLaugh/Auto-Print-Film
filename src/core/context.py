@@ -217,9 +217,14 @@ class ProcessingContext:
             stage_name: 发生错误的阶段名称
             exception: 捕获到的异常对象
         """
+        from .delivery_report import format_error_message
+
         self.errors.append(ErrorInfo(
             stage=stage_name,
-            message=str(exception),
+            message=format_error_message(
+                getattr(self.request, "slice_part", None),
+                str(exception),
+            ),
             exception=type(exception).__name__
         ))
     

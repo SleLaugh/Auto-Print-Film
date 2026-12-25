@@ -44,7 +44,7 @@ class ResponseContractTest(unittest.TestCase):
         self.assertEqual(data["coronal_count"], 4)
         self.assertEqual(
             data["errors"],
-            [{"stage": "planning", "message": "规划失败"}],
+            [{"stage": "planning", "message": "腰椎：规划失败"}],
         )
         self.assertEqual(
             data["warnings"],

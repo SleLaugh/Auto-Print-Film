@@ -9,6 +9,31 @@ from typing import Any, Dict, Optional
 REPORT_FILE_NAME = "report.json"
 
 
+def format_error_message(slice_part: Any, message: Any) -> str:
+    """把失败消息统一整理为“当前部位：错误信息”的格式。
+
+    部位名称来自请求的 ``SlicePart``。已有消息若已经以同一部位开头，
+    只规范分隔符，避免出现重复部位名称。
+    """
+
+    text = str(message or "")
+    part = str(_enum_value(slice_part) or "").strip()
+    if not text or not part:
+        return text
+
+    prefix = f"{part}："
+    if text.startswith(prefix):
+        return text
+    if (
+        text.startswith(part)
+        and text[len(part):len(part) + 1]
+        in {" ", "：", ":", "，", ",", "；", ";"}
+    ):
+        detail = text[len(part):].lstrip(" ：:，,；;")
+        return f"{prefix}{detail}" if detail else prefix
+    return f"{prefix}{text}"
+
+
 def build_status_report(
     *,
     success: bool,
@@ -27,9 +52,13 @@ def build_status_report(
         study_type = request_data.get("StudyType")
         scan_thickness = request_data.get("ScanThickness")
 
+    report_message = str(message or "")
+    if not success:
+        report_message = format_error_message(slice_part, report_message)
+
     return {
         "Success": bool(success),
-        "Message": str(message or ""),
+        "Message": report_message,
         "SlicePart": _enum_value(slice_part),
         "StudyType": _enum_value(study_type),
         "ScanThickness": _finite_float_or_none(scan_thickness),

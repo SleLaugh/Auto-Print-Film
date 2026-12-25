@@ -243,7 +243,7 @@ class PipelineFrameworkTest(unittest.TestCase):
         self.assertIn("阶段 1/2 执行失败", message)
         self.assertIn("阶段标识: anatomical_analysis", message)
         self.assertIn("阶段职责: 解剖分析", message)
-        self.assertIn("错误原因: boom", message)
+        self.assertIn("错误原因: 腰椎：boom", message)
         self.assertIsInstance(error, RuntimeError)
 
     def test_failed_stage_always_writes_failure_report(self):
@@ -261,7 +261,7 @@ class PipelineFrameworkTest(unittest.TestCase):
 
         self.assertFalse(response.success)
         self.assertFalse(report["Success"])
-        self.assertEqual(report["Message"], "boom")
+        self.assertEqual(report["Message"], "腰椎：boom")
         self.assertEqual(report["SlicePart"], "腰椎")
         self.assertEqual(report["PlaneList"], [])
 
@@ -285,7 +285,7 @@ class PipelineFrameworkTest(unittest.TestCase):
             )
 
         self.assertFalse(report["Success"])
-        self.assertEqual(report["Message"], "preflight boom")
+        self.assertEqual(report["Message"], "腰椎：preflight boom")
         self.assertEqual(report["PlaneList"], [])
 
     def test_keyboard_interrupt_also_writes_failure_report(self):
@@ -302,7 +302,7 @@ class PipelineFrameworkTest(unittest.TestCase):
             )
 
         self.assertFalse(report["Success"])
-        self.assertEqual(report["Message"], "任务被中断")
+        self.assertEqual(report["Message"], "腰椎：任务被中断")
         self.assertEqual(report["PlaneList"], [])
 
     def test_successful_custom_pipeline_writes_minimal_success_report(self):

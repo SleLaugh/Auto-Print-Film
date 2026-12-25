@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from .context import ProcessingContext
+from .delivery_report import format_error_message
 
 
 @dataclass
@@ -85,7 +86,13 @@ class Response:
             错误列表，每个元素包含 'stage' 和 'message' 字段
         """
         return [
-            {'stage': e.stage, 'message': e.message}
+            {
+                'stage': e.stage,
+                'message': format_error_message(
+                    getattr(self.request, 'slice_part', None),
+                    e.message,
+                ),
+            }
             for e in self.context.errors
         ]
     

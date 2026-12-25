@@ -20,6 +20,7 @@ from src.core.base_stage import BaseStage
 from src.core.context import ProcessingContext
 from src.core.delivery_report import (
     build_status_report,
+    format_error_message,
     write_failure_report,
     write_report,
 )
@@ -70,8 +71,12 @@ class ReportingStage(BaseStage):
             error_count = len(validation['errors'])
             DebugLog(f"  [校验失败] 共发现 {error_count} 项 DICOM 输出错误")
             for error in validation['errors']:
-                DebugLog(f"    - {error}")
-            error_preview = '；'.join(validation['errors'][:3])
+                DebugLog(f"    - {format_error_message(request.slice_part, error)}")
+            formatted_errors = [
+                format_error_message(request.slice_part, item)
+                for item in validation['errors']
+            ]
+            error_preview = '；'.join(formatted_errors[:3])
             if error_count > 3:
                 error_preview += f'；另有 {error_count - 3} 项详见错误详情'
             error = OutputValidationError(
@@ -80,7 +85,7 @@ class ReportingStage(BaseStage):
                 retryable=False,
                 details={
                     'error_count': error_count,
-                    'errors': list(validation['errors']),
+                    'errors': formatted_errors,
                 },
             )
             write_failure_report(
@@ -364,13 +369,19 @@ class ReportingStage(BaseStage):
             'timings': context.timings,
             'total_time': context.get_total_time(),
             'errors': [
-                {'stage': e.stage, 'message': e.message}
+                {
+                    'stage': e.stage,
+                    'message': format_error_message(context.request.slice_part, e.message),
+                }
                 for e in context.errors
             ],
             'warnings': warnings,
             'planning': planning_summary,
             'reconstruction': reconstruction_summary,
-            'validation': validation,
+            'validation': self._format_debug_validation(
+                validation,
+                context.request.slice_part,
+            ),
             'outputs': {
                 'report': str(output_dir / 'report.json'),
                 'nifti': '' if getattr(context.request, 'original_only', False) else str(output_dir / 'nifti'),
@@ -384,6 +395,30 @@ class ReportingStage(BaseStage):
                 },
             },
         }
+
+    @staticmethod
+    def _format_debug_validation(
+        validation: Dict[str, Any],
+        slice_part: Any,
+    ) -> Dict[str, Any]:
+        """给调试报告中的校验错误补上当前请求部位。"""
+
+        formatted = dict(validation)
+        formatted['errors'] = [
+            format_error_message(slice_part, error)
+            for error in validation.get('errors', [])
+        ]
+        formatted['series'] = [
+            {
+                **series,
+                'errors': [
+                    format_error_message(slice_part, error)
+                    for error in series.get('errors', [])
+                ],
+            }
+            for series in validation.get('series', [])
+        ]
+        return formatted
 
     @staticmethod
     def _write_report(context: ProcessingContext, report_data: Dict[str, Any]) -> Path:

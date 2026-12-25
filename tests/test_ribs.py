@@ -10,10 +10,57 @@ from src.stages.stage_segmentation import SegmentationStage
 def test_rib_request_uses_295_for_three_mpr_planes():
     assert SlicePartEnum("肋骨").value == "肋骨"
     assert {item for item in CapabilityRegistry.current().supported if item[0] == "肋骨"} == {
-        ("肋骨", "MPR", plane) for plane in ("横状位", "冠状位", "矢状位")
+        *(('肋骨', 'MPR', plane) for plane in ('横状位', '冠状位', '矢状位')),
+        ('肋骨', 'VRT', '横状位'),
     }
     for thickness in (0.1, 1, 2, 5):
         assert SegmentationStage()._match_model("肋骨", "CT", thickness)["model_id"] == 295
+
+
+def test_rib_transverse_vrt_uses_thorax_frame_instead_of_mpr_pitch():
+    from src.models.request import PlaneConfig
+    from src.planning.vrt import build_vrt_plan
+
+    angle = np.radians(20)
+    left_right = np.array([1.0, 0.0, 0.0])
+    anterior_posterior = np.array([0.0, np.cos(angle), np.sin(angle)])
+    superior_inferior = np.array([0.0, -np.sin(angle), np.cos(angle)])
+
+    def frame(axes):
+        return {
+            "origin": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "left_right_axis": dict(zip("xyz", axes[0])),
+            "anterior_posterior_axis": dict(zip("xyz", axes[1])),
+            "superior_inferior_axis": dict(zip("xyz", axes[2])),
+            "bounds": {
+                name: {"minimum": -20.0, "maximum": 20.0}
+                for name in ("left_right", "anterior_posterior", "superior_inferior")
+            },
+            "confidence": 1.0,
+            "applied": True,
+            "method": "rib_test",
+        }
+
+    local_axes = (left_right, anterior_posterior, superior_inferior)
+    region = {
+        "global_frame": frame((np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0]))),
+        "local_frames": {"axial_mpr": frame(local_axes)},
+    }
+    config = PlaneConfig.from_dict({
+        "Plane": "横状位", "SliceType": "VRT", "SliceImageCount": 4,
+        "RenderMode": "骨骼灰度",
+    })
+
+    plan = build_vrt_plan("肋骨", config, region, {
+        "regions": ["default"],
+        "first_view_from": "anterior",
+        "rotation_direction": "right_hand",
+        "localizer_entry": "from_positive_axis",
+    }).to_dict()
+
+    np.testing.assert_allclose(plan["axis_lps"], [0.0, 0.0, 1.0])
+    np.testing.assert_allclose(plan["initial_direction_lps"], [0.0, 1.0, 0.0])
+    np.testing.assert_allclose(plan["anatomical_axes_lps"], np.eye(3))
 
 
 def test_rib_sampling_preserves_complete_ct():
@@ -47,6 +94,29 @@ def test_rib_sampling_preserves_complete_ct():
     assert frontal[1, 0, 1] == 2000 and frontal[2, 0, 1] == 2000
     assert frontal[0, 0, 0] == 2000
     np.testing.assert_array_equal(sitk.GetArrayFromImage(image), data)
+
+
+def test_rib_vrt_source_keeps_only_labeled_bone_and_removes_bed():
+    from src.reconstruction.ribs import rib_vrt_image
+
+    raw_array = np.full((3, 5, 7), 80, dtype=np.int16)
+    raw_array[1, 2, 2] = 900       # 肋骨骨性体素
+    raw_array[1, 2, 3] = 120       # 标签范围内的软组织
+    raw_array[1, 4, 3] = 1400      # 标签外的床板
+    raw = sitk.GetImageFromArray(raw_array)
+    labels = np.zeros_like(raw_array, dtype=np.uint8)
+    labels[1, 2, 2:4] = 7
+    segmentation = sitk.GetImageFromArray(labels)
+    targets = {"rib_left_3": {"label_ids": [7]}}
+
+    result = rib_vrt_image(raw, segmentation, targets)
+    result_array = sitk.GetArrayFromImage(result)
+    assert result_array[1, 2, 2] == 900
+    assert result_array[1, 2, 3] == -1024
+    assert result_array[1, 4, 3] == -1024
+    assert np.count_nonzero(result_array != -1024) == 1
+    assert result.GetOrigin() == raw.GetOrigin()
+    assert result.GetDirection() == raw.GetDirection()
 
 
 def test_rib_configs_exclude_empty_labels_together():

@@ -22,7 +22,7 @@ class VolumeRenderPlanner:
 
 
 def build_vrt_plan(slice_part, config, region, rule=None):
-    """按状位在标准解剖坐标中放置相机，部位只提供本轮目标几何。"""
+    """按状位在标准解剖坐标中放置相机，VRT 使用胸廓标准三轴。"""
     frame = AnatomicalFrame.from_dict(region["global_frame"])
     axes = np.array([[a.x, a.y, a.z] for a in (
         frame.left_right_axis, frame.anterior_posterior_axis, frame.superior_inferior_axis,

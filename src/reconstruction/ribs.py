@@ -1,9 +1,6 @@
-"""肋骨采样兼容层。
+"""肋骨采样兼容层和肋骨 VRT 工作影像。"""
 
-肋骨分割只用于定位、回正和切片方向。正式重建必须保留原始 CT 的全部
-组织，因此本模块不再把图像掩膜成肋骨-only。主流程已经直接使用通用
-``PlaneStackResampler``，本类仅保留旧调用方的透明兼容入口。
-"""
+from collections.abc import Mapping
 
 import numpy as np
 import SimpleITK as sitk
@@ -12,10 +9,62 @@ from src.anatomy.orientation import patient_reference_axes
 from src.anatomy.symmetry import build_symmetry_frame_axes
 from src.reconstruction.localizer_grid import refined_display_grid
 from src.reconstruction.plane_stack import PlaneStackResampler
+from src.reconstruction.vrt_framing import BONE_THRESHOLD_HU
 
 
 # 旧调用方可能仍导入该常量。主流程不再使用骨外黑底。
 RIB_BACKGROUND = -32768.0
+
+
+def rib_vrt_image(
+    raw: sitk.Image,
+    segmentation: sitk.Image,
+    label_targets: Mapping[str, Mapping[str, object]],
+) -> sitk.Image:
+    """构造只含肋骨骨性体素的 VRT 工作 CT。
+
+    肋骨 MPR 仍直接采样完整工作 CT。VRT 需要清除软组织、床板和其他高密度
+    结构，因此只保留 dataset 中 `rib_left_*`、`rib_right_*` 标签覆盖的体素，
+    且要求 HU 高于骨骼灰度渲染阈值。输出保持原物理网格，外部体素写为空气。
+    """
+
+    if raw.GetSize() != segmentation.GetSize() or any(
+        not np.allclose(a, b, rtol=0, atol=1e-5)
+        for a, b in (
+            (raw.GetSpacing(), segmentation.GetSpacing()),
+            (raw.GetOrigin(), segmentation.GetOrigin()),
+            (raw.GetDirection(), segmentation.GetDirection()),
+        )
+    ):
+        raise ValueError("肋骨分割与原 CT 空间不一致")
+
+    ids = {
+        int(label_id)
+        for name, target in label_targets.items()
+        if str(name).startswith(("rib_left_", "rib_right_"))
+        for label_id in (
+            target.get("label_ids", ())
+            if isinstance(target, Mapping)
+            else getattr(target, "label_ids", ())
+        )
+        if int(label_id) > 0
+    }
+    if not ids:
+        raise ValueError("缺少肋骨 VRT 分割标签")
+
+    source = sitk.GetArrayViewFromImage(raw)
+    labels = sitk.GetArrayViewFromImage(segmentation)
+    if source.dtype.kind not in "iu" or labels.dtype.kind not in "iu":
+        raise ValueError("肋骨 VRT 需要整数 CT 和分割")
+    mask = np.isin(labels, tuple(ids)) & (source > BONE_THRESHOLD_HU)
+    values = np.where(
+        mask,
+        source.astype(np.result_type(source.dtype, np.int16), copy=False),
+        -1024,
+    )
+    result = sitk.GetImageFromArray(values)
+    result.CopyInformation(raw)
+    return result
 
 def _rib_projection(image: sitk.Image, mask: np.ndarray, lr: dict, fixed_axis: int) -> sitk.Image:
     """沿胸廓左右轴或前后轴投影，保留切片法向上的位置。"""

@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Dict, Any, List, Tuple
 
 import numpy as np
@@ -32,6 +33,7 @@ from src.models.enums import (
 from src.reconstruction import CurvedStackResampler, PlaneStackResampler
 from src.planning.vrt import validate_vrt_plan
 from src.reconstruction.table_removal import table_sampling_image
+from src.reconstruction.ribs import rib_vrt_image
 from src.reconstruction.vrt import prepare_vrt_framing, render_localizer
 from src.reconstruction.vrt_gpu import render_formal_views
 from src.reconstruction.vrt_dicom import read_vrt_source_references, write_vrt_series
@@ -217,22 +219,25 @@ class ReconstructionStage(BaseStage):
         with resource_operation("reconstruction", "read_source_image", path=str(image_path)):
             image = sitk.ReadImage(str(image_path))
         localizer_intensity_cache = _LocalizerIntensityCache(image)
-        # VRT 各档从本侧工作 CT 计算共同显示中心，仅切片取景需要额外读分割图。
+        # VRT 各档从本侧工作 CT 计算共同显示中心；肋骨 VRT 去床时也需要同网格分割图。
         slice_plans = [plan for plan in plans if plan.get("geometry_type") != "volume_render"]
+        vrt_plans = [plan for plan in plans if plan.get("geometry_type") == "volume_render"]
+        remove_table = self._uses_table_removal(request)
+        rib_vrt_plans = bool(vrt_plans and request.slice_part.value == "肋骨")
         segmentation = None
-        if slice_plans:
+        if slice_plans or rib_vrt_plans:
             segmentation_path = (
                 loc_result.get("seg_for_reconstruction_path")
                 or loc_result.get("corrected_seg_path")
                 or loc_result.get("seg_path")
             )
             if not segmentation_path:
-                raise ValueError("整组居中需要 seg_for_reconstruction_path")
+                raise ValueError("整组居中或去床板需要 seg_for_reconstruction_path")
             with resource_operation("reconstruction", "read_segmentation", path=str(segmentation_path)):
                 segmentation = sitk.ReadImage(str(segmentation_path))
         # 同一请求的普通 MPR 共用采样副本，取景、定位图和其他切法仍用原工作 CT。
         sampling_image = image
-        if any(p["slice_type"] == "MPR" for p in slice_plans) and self._uses_table_removal(request):
+        if any(p["slice_type"] == "MPR" for p in slice_plans) and remove_table:
             with resource_operation("reconstruction", "remove_table") as details:
                 sampling_image = table_sampling_image(
                     image, segmentation, spine=request.slice_part.value in SPINE_TABLE_PARTS,
@@ -287,6 +292,21 @@ class ReconstructionStage(BaseStage):
                     raise ValueError(f"{part} VRT 缺少按本次部位选骨的工作 CT")
                 if vrt_path != image_path:
                     vrt_image = sitk.ReadImage(vrt_path)
+        if rib_vrt_plans:
+            with resource_operation("reconstruction", "prepare_rib_vrt_source") as details:
+                # 先按通用规则清理可确认的床板，再按肋骨标签建立 VRT 专用
+                # 工作影像。后一步会清除全部软组织、床板残留和非肋骨高密度结构。
+                vrt_base = sampling_image if sampling_image is not image else image
+                if remove_table and vrt_base is image:
+                    vrt_base = table_sampling_image(image, segmentation, spine=False)
+                vrt_image = rib_vrt_image(
+                    vrt_base,
+                    segmentation,
+                    loc_result.get("label_targets") or {},
+                )
+                details["table_removed"] = vrt_base is not image
+                details["soft_tissue_removed"] = vrt_image is not vrt_base
+        if vrt_plans:
             names = sitk.ImageSeriesReader.GetGDCMSeriesFileNames(str(request.dicom_dir))
             vrt_metadata = {**source_metadata, "source_references": read_vrt_source_references(names)}
         study_uid = source_metadata.get("0020|000d") or new_uid()
@@ -325,11 +345,26 @@ class ReconstructionStage(BaseStage):
                 DebugLog(f"  执行 plan: {plan['plan_id']}")
                 if plan.get("geometry_type") == "volume_render":
                     plan = prepare_vrt_framing(vrt_image, plan)
-                    plan_results.append(write_vrt_series(
-                        plan, output_root, vrt_metadata, study_uid,
-                        render_formal_views(vrt_image, plan, vrt_path, self.config.get("nnUNet_python"), output_root),
-                        render_localizer(vrt_image, plan),
-                    ))
+                    if vrt_image is image:
+                        plan_results.append(write_vrt_series(
+                            plan, output_root, vrt_metadata, study_uid,
+                            render_formal_views(vrt_image, plan, vrt_path, self.config.get("nnUNet_python"), output_root),
+                            render_localizer(vrt_image, plan),
+                        ))
+                    else:
+                        # GPU worker按路径重新读取源影像。去床后的内存副本必须先写到
+                        # 任务私有临时文件，避免GPU路径错误地重新读取带床板原图。
+                        with TemporaryDirectory(prefix=".vrt-source-", dir=output_root) as temporary:
+                            cleaned_path = Path(temporary) / "source.nii.gz"
+                            sitk.WriteImage(vrt_image, str(cleaned_path))
+                            plan_results.append(write_vrt_series(
+                                plan, output_root, vrt_metadata, study_uid,
+                                render_formal_views(
+                                    vrt_image, plan, str(cleaned_path),
+                                    self.config.get("nnUNet_python"), output_root,
+                                ),
+                                render_localizer(vrt_image, plan),
+                            ))
                     continue
                 with resource_operation(
                     "reconstruction", "execute_plan", plan_id=plan["plan_id"],

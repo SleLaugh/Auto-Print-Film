@@ -12,7 +12,7 @@ from .vrt import camera_settings, validate_vrt_resolution
 
 # 仅允许指定的躯干部位启用，脊柱另检查低对比度的连续床面。
 SPINE_TABLE_PARTS = frozenset({"胸椎", "腰椎", "胸腰椎", "全脊柱"})
-TABLE_REMOVAL_PARTS = SPINE_TABLE_PARTS | {"上腹部", "下腹部", "全腹部", "肺部", "髋骨"}
+TABLE_REMOVAL_PARTS = SPINE_TABLE_PARTS | {"上腹部", "下腹部", "全腹部", "肺部", "髋骨", "肋骨"}
 
 _PLANES = {"横状位", "冠状位", "矢状位"}
 _SLICE_TYPES = {"VRT", "MPR", "CPR", "椎间隙"}
@@ -565,11 +565,15 @@ def _validate_slice_rule(
     """校验一个状位与切法组合引用的区域和扩展距离。"""
 
     prefix = f"{slice_part}.{plane}.{slice_type}"
-    if slice_part == "肋骨" and (
-        slice_type != "MPR" or not isinstance(rule, Mapping)
-        or rule.get("localizer_plane") != ("冠状位" if plane == "矢状位" else "矢状位")
-    ):
-        raise ValueError("肋骨仅支持 MPR，矢状位须用冠状定位图，横状位和冠状位须用矢状定位图")
+    if slice_part == "肋骨":
+        if slice_type == "VRT":
+            if plane != "横状位":
+                raise ValueError("肋骨 VRT 目前仅支持横状位")
+        elif (
+            slice_type != "MPR" or not isinstance(rule, Mapping)
+            or rule.get("localizer_plane") != ("冠状位" if plane == "矢状位" else "矢状位")
+        ):
+            raise ValueError("肋骨仅支持横状位 VRT 和三状位 MPR，矢状位须用冠状定位图，横状位和冠状位须用矢状定位图")
     if slice_type not in _SLICE_TYPES:
         raise ValueError(f"{prefix} 包含未知切法")
     if not isinstance(rule, Mapping):

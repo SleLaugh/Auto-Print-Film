@@ -1,4 +1,4 @@
-"""正式片体素去床只由当前部位的 CT 普通 MPR 启用。"""
+"""正式片体素去床由部位配置控制，肋骨骨骼灰度 VRT 也复用清理后的工作 CT。"""
 
 from copy import deepcopy
 from unittest.mock import Mock
@@ -12,7 +12,7 @@ from src.models.enums import StudyTypeEnum
 from src.stages.stage_reconstruction import ReconstructionStage
 
 
-PARTS = {"上腹部", "下腹部", "全腹部", "肺部", "髋骨", "胸椎", "腰椎", "胸腰椎", "全脊柱"}
+PARTS = {"上腹部", "下腹部", "全腹部", "肺部", "髋骨", "肋骨", "胸椎", "腰椎", "胸腰椎", "全脊柱"}
 
 
 def test_table_removal_defaults_and_legacy_settings():

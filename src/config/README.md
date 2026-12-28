@@ -62,7 +62,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 - 单骨使用 `humerus_left`、`humerus_right`、`femur_left`、`femur_right` 中与请求同侧的一项。模型应同时提供左右标签定义，实际扫描可以只有一侧。
 - 双骨用 `ulna`、`radius` 或 `tibia`、`fibula`。两根骨均为必要目标。同次分割的带侧别肱骨或股骨只作请求侧冲突核验，不作为无侧别双骨的切片目标。所有左右部位在第三阶段发现可靠的对侧主体而请求侧缺失时直接失败，不发布错误侧别结果。完全无侧别证据的局部专扫仍沿用请求侧，不按坐标原点猜侧别。
 - 手的腕、掌、指分别为 `carpal`、`metacarpal`、`phalanges_hand`，足的跗、跖、趾分别为 `tarsal`、`metatarsal`、`phalanges_feet`。每侧需要三类骨群，标签没有侧别。
-- 腕、踝在两骨后分别加 `carpal`、`tarsal`，肘只用 `elbow_bones`。全手按本侧 `humerus_left/right`、尺桡骨、腕骨、`metacarpal`、`phalanges_hand` 排列。全腿按本侧 `femur_left/right`、`patella`、胫腓骨、跗骨、`metatarsal`、`phalanges_feet` 排列。左右别名二选一，全部角色必需。
+- 腕、踝在两骨后分别加 `carpal`、`tarsal`。肘按本侧 `humerus_left/right`、无侧别 `ulna`、`radius` 排列。全手按本侧 `humerus_left/right`、尺桡骨、腕骨、`metacarpal`、`phalanges_hand` 排列。全腿按本侧 `femur_left/right`、`patella`、胫腓骨、跗骨、`metatarsal`、`phalanges_feet` 排列。左右别名二选一，全部角色必需。
 
 颅脑的配置目标仍是 `brain`，不增加听眦线、AC-PC、手工标志点或斜切开关。
 第五阶段默认逐病例以脑形态估计前后倾角，不设绝对倾角上下限；分割或方向证据
@@ -150,7 +150,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 ```json
 {
   "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-  "model_id": 955
+  "model_id": 958
 }
 ```
 
@@ -189,18 +189,7 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 | 髋骨 | `902` | GPU |
 | 肺部 | `903` | GPU |
 | 肋骨 | `295` | GPU |
-| 左右肩关节，各分带肱骨和不带肱骨 | `930` | GPU |
-| 左、右肱骨 | `931` | GPU |
-| 左、右股骨 | `936` | GPU |
-| 左、右手 | `943` | GPU |
-| 左、右腕关节 | `942` | GPU |
-| 左、右尺桡骨及左、右全手 | `952` | GPU |
-| 左、右足 | `955` | GPU |
-| 左、右踝关节 | `954` | GPU |
-| 左、右全腿 | `956` | GPU |
-| 左、右肘关节 | `957` | GPU |
-| 左、右胫腓骨 | `948` | GPU |
-| 左膝关节、右膝关节 | `953` | GPU |
+| 左右肩关节、肱骨、股骨、手、腕、尺桡骨、全手、足、踝、全腿、肘、胫腓骨、膝关节 | `958` | GPU |
 | 上腹部、下腹部、全腹部 | `701` | GPU |
 
 骶骨仍为禁用部位。分割质量按相应部位、扫描层厚和实际病例验证。
@@ -259,7 +248,8 @@ nnUNet_results/Dataset<ID>_<名称>/
     "954": "gpu",
     "955": "gpu",
     "956": "gpu",
-    "957": "gpu"
+    "957": "gpu",
+    "958": "gpu"
   }
 }
 ```
@@ -707,6 +697,6 @@ python -m pytest -q tests/test_config_loader.py tests/test_segmentation_model_ma
 
 ### 肩关节的 VRT 显示标签
 
-校验器先展开业务别名，再核对模型的实际标签名。业务别名可以改名，引用处要一起更新。回正标签展开后必须恰好是同侧肱骨和肩胛骨。将 930 的整根肱骨换成两个自定义的头部、骨干标签会在配置校验阶段被拒绝。
+校验器先展开业务别名，再核对模型的实际标签名。业务别名可以改名，引用处要一起更新。回正标签展开后必须恰好是同侧肱骨和肩胛骨。将 958 的整根肱骨换成两个自定义的头部、骨干标签会在配置校验阶段被拒绝。
 
-`localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 930 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)
+`localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 958 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)

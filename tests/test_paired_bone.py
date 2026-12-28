@@ -206,7 +206,7 @@ def test_same_volume_reuses_segmentation_but_never_opposite_leg_or_prior_patient
         result = pipeline.run(request)
         assert result.success, result.errors
         assert len(calls) == 1
-        cached = sitk.ReadImage(str(root / "cache" / "948" / "segmentation" / "seg.nii.gz"))
+        cached = sitk.ReadImage(str(root / "cache" / "958" / "segmentation" / "seg.nii.gz"))
         np.testing.assert_array_equal(sitk.GetArrayViewFromImage(cached), labels)
         frames = []
         for file in sorted((root / "out").rglob("*.dcm")):

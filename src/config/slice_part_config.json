@@ -41,7 +41,6 @@
         "clavicula_right": "clavicula_right",
         "ulna": "ulna",
         "radius": "radius",
-        "elbow_bones": "elbow_bones",
         "patella": "patella",
         "tibia": "tibia",
         "fibula": "fibula",
@@ -125,7 +124,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 930
+                        "model_id": 958
                     }
                 ]
             },
@@ -164,7 +163,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 930
+                        "model_id": 958
                     }
                 ]
             },
@@ -203,7 +202,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 930
+                        "model_id": 958
                     }
                 ]
             },
@@ -242,7 +241,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 930
+                        "model_id": 958
                     }
                 ]
             },
@@ -281,7 +280,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 931
+                        "model_id": 958
                     }
                 ]
             },
@@ -319,7 +318,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 931
+                        "model_id": 958
                     }
                 ]
             },
@@ -357,7 +356,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 936
+                        "model_id": 958
                     }
                 ]
             },
@@ -395,7 +394,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 936
+                        "model_id": 958
                     }
                 ]
             },
@@ -433,7 +432,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 952
+                        "model_id": 958
                     }
                 ]
             },
@@ -471,7 +470,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 952
+                        "model_id": 958
                     }
                 ]
             },
@@ -509,7 +508,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 948
+                        "model_id": 958
                     }
                 ]
             },
@@ -547,7 +546,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 948
+                        "model_id": 958
                     }
                 ]
             },
@@ -585,7 +584,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 943
+                        "model_id": 958
                     }
                 ]
             },
@@ -623,7 +622,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 943
+                        "model_id": 958
                     }
                 ]
             },
@@ -661,7 +660,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 955
+                        "model_id": 958
                     }
                 ]
             },
@@ -699,7 +698,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 955
+                        "model_id": 958
                     }
                 ]
             },
@@ -737,7 +736,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 942
+                        "model_id": 958
                     }
                 ]
             },
@@ -775,7 +774,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 942
+                        "model_id": 958
                     }
                 ]
             },
@@ -813,7 +812,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 954
+                        "model_id": 958
                     }
                 ]
             },
@@ -851,7 +850,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 954
+                        "model_id": 958
                     }
                 ]
             },
@@ -889,20 +888,20 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 957
+                        "model_id": 958
                     }
                 ]
             },
             "localization": {
-                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_left", "ulna", "radius"]},
                 "regions": {
                     "default": {
                         "type": "whole_range",
                         "vrt_center": "frame_origin",
-                        "target_labels": ["elbow_bones"],
+                        "target_labels": ["humerus_left", "ulna", "radius"],
                         "bounds": {
-                            "upper": {"labels": ["elbow_bones"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
-                            "lower": {"labels": ["elbow_bones"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                            "upper": {"labels": ["humerus_left", "ulna", "radius"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_left", "ulna", "radius"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
                         }
                     }
                 }
@@ -927,20 +926,20 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 957
+                        "model_id": 958
                     }
                 ]
             },
             "localization": {
-                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["elbow_bones"]},
+                "pose": {"method": "limb_group", "display_frame": "anatomical", "labels": ["humerus_right", "ulna", "radius"]},
                 "regions": {
                     "default": {
                         "type": "whole_range",
                         "vrt_center": "frame_origin",
-                        "target_labels": ["elbow_bones"],
+                        "target_labels": ["humerus_right", "ulna", "radius"],
                         "bounds": {
-                            "upper": {"labels": ["elbow_bones"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
-                            "lower": {"labels": ["elbow_bones"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
+                            "upper": {"labels": ["humerus_right", "ulna", "radius"], "edge": "upper", "reduce": "max", "offset_mm": 0.0},
+                            "lower": {"labels": ["humerus_right", "ulna", "radius"], "edge": "lower", "reduce": "min", "offset_mm": 0.0}
                         }
                     }
                 }
@@ -965,7 +964,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 952
+                        "model_id": 958
                     }
                 ]
             },
@@ -1003,7 +1002,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 952
+                        "model_id": 958
                     }
                 ]
             },
@@ -1041,7 +1040,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 956
+                        "model_id": 958
                     }
                 ]
             },
@@ -1079,7 +1078,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 956
+                        "model_id": 958
                     }
                 ]
             },
@@ -1117,7 +1116,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 953
+                        "model_id": 958
                     }
                 ]
             },
@@ -1155,7 +1154,7 @@
                 "CT": [
                     {
                         "scan_thickness_range_mm": { "min": 0.1, "max": 5.0 },
-                        "model_id": 953
+                        "model_id": 958
                     }
                 ]
             },

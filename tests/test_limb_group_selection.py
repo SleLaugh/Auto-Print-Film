@@ -74,7 +74,7 @@ def test_bilateral_sides_use_lps_and_preserve_grid_soft_tissue_and_bone_hu(part,
     raw, mask = _images(labels)
     source = sitk.GetArrayFromImage(raw)
     if part.endswith("肘关节"):
-        # 957只有一类前景。真实双肘正例需提供可独立检查的两套体表。
+        # 旧单类肘标签仅用于兼容路径。958 正例使用肱骨、尺骨和桡骨三类标签。
         source[:, 0, :] = source[:, -1, :] = -1000
         source[:, :, :10] = source[:, :, 106:] = source[:, :, 54:59] = -1000
         raw = sitk.GetImageFromArray(source)

@@ -32,7 +32,7 @@ def _nearby_groups(labels, number, matrix, part, *, gap=12.0, anchors=None, elbo
     if len(pieces) == 1:
         return pieces
     if elbow_ct is not None:
-        # 957 没有左右标签。两个前景即使间距小，也不能跨越原片中明确的空气间隙。
+        # 958 的无侧别肘周标签兼容路径。两个前景即使间距小，也不能跨越原片中明确的空气间隙。
         low = points.min(0)
         box = tuple(slice(a, b + 1) for a, b in zip(low, points.max(0)))
         # 仅在判断体表是否相通时去除单体素细桥，不改变原图及分割。
@@ -251,14 +251,13 @@ def _joint_selection(side, ids, matrix, part):
     return np.concatenate(selected)
 
 
-def _elbow_sides(labels, number, source, matrix, part):
-    # 957 只给一个肘周前景，邻近断块按原标签保留，不能虚构三根骨的边界。
+def _legacy_elbow_sides(labels, number, source, matrix, part):
+    """兼容旧测试缓存中的单类肘周标签，生产配置不再引用该标签。"""
     foreground = np.argwhere(labels == number)
     if len(foreground) < 8:
         raise ValueError(f"{part} 缺少必要的肘周骨群")
     ct_pair = ct_limb_pair(source, foreground, matrix, part, elbow_contact=True)
     if ct_pair is not None:
-        # 用多个独立体表截面的内缘判断整块归属。接触层沿用相邻的物理分界。
         axis, boundary = _divider(*ct_pair, matrix, labels.shape, part)
         by_side = [[], []]
         for piece in _bone_components(foreground, min_extra_voxels=1):
@@ -269,7 +268,6 @@ def _elbow_sides(labels, number, source, matrix, part):
         groups = [np.concatenate(items) for items in by_side if items]
     else:
         groups = _nearby_groups(labels, number, matrix, part, elbow_ct=source)
-    # 沿用长骨主体 100 mm³ 门槛，孤立微小误标不能独立构成另一侧肘关节。
     minimum = max(8, int(np.ceil(100 / abs(np.linalg.det(matrix)))))
     groups = [p for p in groups if len(p) >= minimum]
     if groups and ct_pair is None:
@@ -277,16 +275,90 @@ def _elbow_sides(labels, number, source, matrix, part):
     if len(groups) not in (1, 2):
         raise ValueError(f"{part} 无法可靠区分肘周骨群")
     groups.sort(key=lambda p: -(p.mean(0) @ matrix[0]))
-    sides = [{number: p} for p in groups]
-    return sides, ct_pair
+    return [{"elbow_bones": p} for p in groups], ct_pair
+
+
+def _elbow_sides(labels, names, ids, source, matrix, part, label_map):
+    """按 958 的同侧肱骨和无侧别尺桡骨组成左右肘关节骨群。
+
+    958 不再输出旧模型的 ``elbow_bones`` 合并标签。肱骨标签提供优先侧别锚点，
+    原 CT 体表分界用于补齐无侧别的尺骨和桡骨，也用于拒绝把两套肘周骨混到同一侧。
+    返回的字典始终以实际 dataset 标签名保存体素索引，便于后续工作图保留模型编号。
+    """
+    minimum = max(8, int(np.ceil(100 / abs(np.linalg.det(matrix)))))
+    all_names = ("humerus_left", "humerus_right", "ulna", "radius")
+    components = {}
+    foreground_parts = []
+    for name in all_names:
+        label_ids = label_map.get(name, [])
+        if len(label_ids) != 1 or label_ids[0] <= 0:
+            continue
+        points = np.argwhere(labels == label_ids[0])
+        if len(points) < 8:
+            continue
+        pieces = [piece for piece in _bone_components(points, min_extra_voxels=minimum)
+                  if len(piece) >= minimum and np.all(np.ptp(piece, axis=0))]
+        if pieces:
+            components[name] = pieces
+            foreground_parts.extend(pieces)
+
+    required = [name for name, number in zip(names, ids) if number > 0]
+    missing = [name for name in required if name not in components]
+    if missing:
+        raise ValueError(f"{part} 缺少必要的肘周骨群: {', '.join(missing)}")
+    foreground = np.concatenate(foreground_parts)
+    ct_pair = ct_limb_pair(source, foreground, matrix, part, elbow_contact=True)
+
+    # 优先用 958 的左右肱骨建立锚点。只有一侧肱骨可见时，允许局部专扫沿请求侧
+    # 继续处理，另一侧若在原 CT 中存在则由体表分界补出并排除。
+    anchors = []
+    for side in ("left", "right"):
+        pieces = components.get(f"humerus_{side}")
+        anchors.append(np.concatenate(pieces) if pieces else None)
+    if anchors[0] is not None and anchors[1] is not None:
+        divider = _divider(anchors[0], anchors[1], matrix, labels.shape, part)
+    elif ct_pair is not None:
+        divider = _divider(*ct_pair, matrix, labels.shape, part)
+    else:
+        divider = None
+
+    sides = [{}, {}]
+    for name, pieces in components.items():
+        if name.startswith("humerus_"):
+            side = 0 if name.endswith("left") else 1
+            sides[side][name] = np.concatenate(pieces)
+            continue
+        for piece in pieces:
+            if divider is not None:
+                axis, boundary = divider
+                left = piece @ matrix[0] >= boundary[piece[:, axis]]
+                if left.any() and not left.all():
+                    raise ValueError(f"{part} 肘周骨块跨过两套体表，无法可靠分侧")
+                side = int(not left.any())
+            else:
+                # 没有双侧体表证据时，局部专扫沿用请求侧，避免按患者原点猜侧。
+                side = int(part.startswith("右"))
+            current = sides[side].get(name)
+            sides[side][name] = piece if current is None else np.concatenate((current, piece))
+
+    requested = int(part.startswith("右"))
+    if not sides[requested] or any(name not in sides[requested] for name in required):
+        raise ValueError(f"{part} 缺少请求侧完整的肘周骨群")
+    # 把缺少同侧肱骨的对侧仅作为体表分界种子，不能把它当成可交付的另一肘。
+    ordered = [side for side in sides if side]
+    return ordered, ct_pair
 
 
 def prepare_limb_group(raw, segmentation, label_map, part, *, need_mpr, need_vrt, diagnostics=None):
     """返回本侧分割及按需生成的 MPR、VRT 工作图。单侧无侧标时只沿用请求。"""
     _require_shaft_grid(raw, segmentation, part)
     names = LIMB_GROUP_LABELS[part]
-    mapping = [label_map.get(name, []) for name in names]
-    if any(len(v) != 1 or v[0] <= 0 for v in mapping) or len({v[0] for v in mapping}) != len(names):
+    legacy_elbow = part.endswith("肘关节") and "elbow_bones" in label_map and any(
+        name not in label_map for name in names
+    )
+    mapping = ([label_map.get("elbow_bones", [])] if legacy_elbow
+               else [label_map.get(name, []) for name in names])
+    if any(len(v) != 1 or v[0] <= 0 for v in mapping) or len({v[0] for v in mapping}) != len(mapping):
         raise ValueError(f"{part} 必需骨群的标签值须唯一且互不相同")
     ids = [v[0] for v in mapping]
     labels = sitk.GetArrayViewFromImage(segmentation)
@@ -298,8 +370,11 @@ def prepare_limb_group(raw, segmentation, label_map, part, *, need_mpr, need_vrt
     other_points = None
     ct_mpr_seeds = None
     source = sitk.GetArrayViewFromImage(raw)
-    if len(ids) == 1:
-        sides, ct_pair = _elbow_sides(labels, ids[0], source, matrix, part)
+    if part.endswith("肘关节"):
+        if legacy_elbow:
+            sides, ct_pair = _legacy_elbow_sides(labels, ids[0], source, matrix, part)
+        else:
+            sides, ct_pair = _elbow_sides(labels, names, ids, source, matrix, part, label_map)
     else:
         first, second, distal = ids[-5:-2] if whole else ids
         pair = (first, second)
@@ -321,7 +396,7 @@ def prepare_limb_group(raw, segmentation, label_map, part, *, need_mpr, need_vrt
         other_points = _whole_limb(labels, sides, ids, opposite, index, matrix, part, shafts)
     # 分界用完整骨段，避免把关节局部的分界错误外推到其余层面。
     points = [np.concatenate(list(side.values())) for side in sides]
-    target = _joint_selection(sides[index], ids, matrix, part) if len(ids) == 3 else points[index]
+    target = _joint_selection(sides[index], ids, matrix, part) if len(ids) == 3 and not part.endswith("肘关节") else points[index]
     if not bilateral:
         if len(ids) == 3:
             ct_pair = ct_limb_pair(source, points[0], matrix, part)
@@ -344,7 +419,7 @@ def prepare_limb_group(raw, segmentation, label_map, part, *, need_mpr, need_vrt
     selected = np.zeros_like(labels)
     indices = tuple(target.T)
     selected[indices] = labels[indices]
-    if len(ids) > 1:
+    if len(ids) > 1 and not part.endswith("肘关节"):
         # 两骨的物理距离合适仍可能来自不同肢体。即使只要 VRT，也须核对原片体表。
         _require_common_limb(source, selected, pair, matrix, part)
     if diagnostics is not None:

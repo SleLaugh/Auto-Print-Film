@@ -12,11 +12,11 @@ _CASES = [
     (prefix + name, model, labels)
     for prefix, side in (("左", "left"), ("右", "right"))
     for name, model, labels in (
-        ("腕关节", 942, ("ulna", "radius", "carpal")),
-        ("踝关节", 954, ("tibia", "fibula", "tarsal")),
-        ("肘关节", 957, ("elbow_bones",)),
-        ("全手", 952, (f"humerus_{side}", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand")),
-        ("全腿", 956, (f"femur_{side}", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet")),
+        ("腕关节", 958, ("ulna", "radius", "carpal")),
+        ("踝关节", 958, ("tibia", "fibula", "tarsal")),
+        ("肘关节", 958, (f"humerus_{side}", "ulna", "radius")),
+        ("全手", 958, (f"humerus_{side}", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand")),
+        ("全腿", 958, (f"femur_{side}", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet")),
     )
 ]
 _PLANES = ("横状位", "冠状位", "矢状位")
@@ -139,14 +139,15 @@ def test_rejects_source_display_frame(config):
 
 
 def test_rejects_wrong_resolved_elbow_label(config):
-    config["label_aliases"]["elbow_bones"] = "elbow"
+    config["slice_parts"]["左肘关节"]["localization"]["pose"]["labels"][0] = "humerus_right"
     with pytest.raises(ValueError, match="左肘关节.*目标骨"):
         validate_slice_part_config(config)
 
 
 @pytest.mark.parametrize("part", ["左肘关节", "右肘关节"])
-def test_single_elbow_label_inherits_default_boundary_reduction(config, part):
+def test_elbow_boundaries_require_reduction_for_multiple_labels(config, part):
     region = config["slice_parts"][part]["localization"]["regions"]["default"]
     for bound in region["bounds"].values():
         del bound["reduce"]
-    validate_slice_part_config(config)
+    with pytest.raises(ValueError, match=part):
+        validate_slice_part_config(config)

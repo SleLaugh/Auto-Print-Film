@@ -28,7 +28,8 @@
         "954": "gpu",
         "955": "gpu",
         "956": "gpu",
-        "957": "gpu"
+        "957": "gpu",
+        "958": "gpu"
     },
     "inference_timeout_seconds": 1800.0,
     "inference_timeout_seconds_by_model": {

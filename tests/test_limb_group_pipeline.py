@@ -21,7 +21,7 @@ def _bilateral_volume(part):
     labels = np.zeros((205 if whole else 96, 48, 124), np.uint8)
     raw = np.full_like(labels, -1000, dtype=np.int16)
     if part == "肘关节":
-        names = ["elbow_bones"]
+        names = ["humerus_left", "humerus_right", "ulna", "radius"]
     else:
         names = ["ulna", "radius", "carpal"] if upper else ["tibia", "fibula", "tarsal"]
         if whole:
@@ -34,7 +34,10 @@ def _bilateral_volume(part):
     for x, sign, hu in [(32, -1, 1200), (92, 1, 700)]:
         raw[:, 4:44, x-24:x+24] = 40
         if part == "肘关节":
-            labels[23:70, 15:33, x-9:x+9] = 1
+            side = "left" if sign > 0 else "right"
+            labels[23:70, 15:33, x-9:x+1] = mapping[f"humerus_{side}"]
+            labels[28:73, 18:29, x+3:x+9] = mapping["ulna"]
+            labels[28:73, 21:31, x-2:x+4] = mapping["radius"]
         else:
             side = "left" if sign > 0 else "right"
             y = x + 11 * sign
@@ -91,7 +94,7 @@ def _run(root, part, kinds=("MPR", "VRT")):
     return response, output, report
 
 
-@pytest.mark.parametrize("part,model", [("腕关节", 942), ("踝关节", 954), ("肘关节", 957), ("全手", 952), ("全腿", 956)])
+@pytest.mark.parametrize("part,model", [("腕关节", 958), ("踝关节", 958), ("肘关节", 958), ("全手", 958), ("全腿", 958)])
 def test_bilateral_group_delivers_each_side_from_one_cached_mask(tmp_path, monkeypatch, part, model):
     root, calls, labels = _fixed_model(tmp_path, monkeypatch, part)
     for side, expected in [("左", "L"), ("右", "R")]:

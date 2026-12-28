@@ -1,4 +1,4 @@
-"""931 肱骨与 936 股骨：在原 CT 网格上分侧，分别准备 MPR 与 VRT。"""
+"""958 统一模型的肱骨与股骨：在原 CT 网格上分侧，分别准备 MPR 与 VRT。"""
 
 import numpy as np
 import SimpleITK as sitk
@@ -41,7 +41,7 @@ def _parallel_shafts(main, extra, matrix):
 
 
 def _single_humerus(points, matrix):
-    """931 可能给一根肱骨的短段赋异侧值。只有一根明显长干且短块确实与之接面时纠正。"""
+    """958 可能给一根肱骨的短段赋异侧值。只有一根明显长干且短块确实与之接面时纠正。"""
     a, b = (indices @ matrix.T for indices in points)
     direction = np.linalg.eigh(np.cov(np.vstack((a, b)).T))[1][:, -1]
     projections = [coords @ direction for coords in (a, b)]

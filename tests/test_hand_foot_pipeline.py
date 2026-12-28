@@ -205,7 +205,7 @@ def test_uncertain_feet_cannot_deliver_a_laterality(tmp_path, condition, kind):
         labels[:, :, gap:] = 0
     root = _prepare_series(tmp_path, "A", sitk.GetImageFromArray(tissue))
     cache = root / "cache"
-    seg = cache / "955" / "segmentation"
+    seg = cache / "958" / "segmentation"
     seg.mkdir(parents=True)
     sitk.WriteImage(sitk.GetImageFromArray(labels), str(seg / "seg.nii.gz"))
     names = dict(zip(HAND_FOOT_LABELS["左足"], (1, 2, 3)))

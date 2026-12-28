@@ -117,12 +117,14 @@ def estimate_limb_group_frame(target_mask, image, label_indices_zyx, part):
     if sum(map(len, groups.values())) != np.count_nonzero(target_mask):
         raise ValueError(f"{part} 骨群索引未覆盖完整回正目标")
 
-    elbow = "elbow_bones" in groups
+    # 958 用同侧肱骨与无侧别尺桡骨表示肘关节，仍沿用患者参考轴作为
+    # 骨标志不足时的近似回正，不把三根短段误当作腕关节三元组。
+    elbow = part.endswith("肘关节")
     if elbow:
-        # 957 没有三骨独立标签，直接按物理 LPS 三轴，不能从存储层序推断近端。
+        # 肘关节不从存储层序推断近端，直接按物理 LPS 三轴。
         axes = np.eye(3)
         details = {"long_axis_reference": "patient_superior", "in_plane_reference": "patient_left"}
-        warning = "肘周单类骨按患者方向近似，无法独立核对三骨及近远端"
+        warning = "肘周三类骨按患者方向近似，无法独立核对屈肘近远端"
     else:
         axes, details = _paired_orientation(groups, part)
         warning = "按两骨共同中段的相对位置近似面内旋转"

@@ -32,7 +32,7 @@ def _nearby_groups(labels, number, matrix, part, *, gap=12.0, anchors=None, elbo
     if len(pieces) == 1:
         return pieces
     if elbow_ct is not None:
-        # 958 的无侧别肘周标签兼容路径。两个前景即使间距小，也不能跨越原片中明确的空气间隙。
+        # 旧单类肘周标签兼容路径。两个前景即使间距小，也不能跨越原片中明确的空气间隙。
         low = points.min(0)
         box = tuple(slice(a, b + 1) for a, b in zip(low, points.max(0)))
         # 仅在判断体表是否相通时去除单体素细桥，不改变原图及分割。
@@ -279,9 +279,9 @@ def _legacy_elbow_sides(labels, number, source, matrix, part):
 
 
 def _elbow_sides(labels, names, ids, source, matrix, part, label_map):
-    """按 958 的同侧肱骨和无侧别尺桡骨组成左右肘关节骨群。
+    """按统一模型的同侧肱骨和无侧别尺桡骨组成左右肘关节骨群。
 
-    958 不再输出旧模型的 ``elbow_bones`` 合并标签。肱骨标签提供优先侧别锚点，
+    统一模型不再输出旧模型的 ``elbow_bones`` 合并标签。肱骨标签提供优先侧别锚点，
     原 CT 体表分界用于补齐无侧别的尺骨和桡骨，也用于拒绝把两套肘周骨混到同一侧。
     返回的字典始终以实际 dataset 标签名保存体素索引，便于后续工作图保留模型编号。
     """
@@ -309,7 +309,7 @@ def _elbow_sides(labels, names, ids, source, matrix, part, label_map):
     foreground = np.concatenate(foreground_parts)
     ct_pair = ct_limb_pair(source, foreground, matrix, part, elbow_contact=True)
 
-    # 优先用 958 的左右肱骨建立锚点。只有一侧肱骨可见时，允许局部专扫沿请求侧
+    # 优先用统一模型的左右肱骨建立锚点。只有一侧肱骨可见时，允许局部专扫沿请求侧
     # 继续处理，另一侧若在原 CT 中存在则由体表分界补出并排除。
     anchors = []
     for side in ("left", "right"):

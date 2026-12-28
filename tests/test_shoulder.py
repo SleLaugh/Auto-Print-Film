@@ -12,7 +12,7 @@ def test_shoulder_route(side, variant):
     name = f"{side}肩关节{variant}"
     assert SlicePartEnum(name).value in LIMB_SLICE_PARTS
     part = load_slice_part_config()["slice_parts"][name]
-    assert part["model_rules"]["CT"][0]["model_id"] == 958
+    assert part["model_rules"]["CT"][0]["model_id"] == 959
     assert part["localization"]["pose"]["display_frame"] == "anatomical"
     assert set(part["slice_rules"]["横状位"]) == {"MPR", "VRT"}
 
@@ -292,7 +292,7 @@ def test_vrt_only_bypasses_mpr_side_separation(tmp_path):
     req = Request(dicom_dir=str(tmp_path), output_dir=str(tmp_path / "out"),
                   slice_part=SlicePartEnum.左肩关节带肱骨, scan_thickness=1, plane_configs=[plan])
     ctx = ProcessingContext(req)
-    ctx.set_result("segmentation", {"seg_path": str(tmp_path / "seg.nii.gz"), "model": {"model_id": 958}})
+    ctx.set_result("segmentation", {"seg_path": str(tmp_path / "seg.nii.gz"), "model": {"model_id": 959}})
     ctx.set_result("preprocessing", {"nifti_path": str(tmp_path / "raw.nii.gz")})
     SpatialCorrectionStage().execute(ctx)
     work = ctx.get_result("spatial_correction")
@@ -437,7 +437,7 @@ def test_shoulder_searches_coronal_depth_only_for_coronal_localizers(tmp_path, l
                                       SliceSpacing=3, WindowPresets=["骨窗"]))
     ctx = ProcessingContext(Request(dicom_dir=str(tmp_path), output_dir=str(tmp_path / "out"),
                                     slice_part=part, scan_thickness=1, plane_configs=[plane]))
-    ctx.set_result("segmentation", {"seg_path": str(tmp_path / "seg.nii.gz"), "model": {"model_id": 958}})
+    ctx.set_result("segmentation", {"seg_path": str(tmp_path / "seg.nii.gz"), "model": {"model_id": 959}})
     ctx.set_result("preprocessing", {"nifti_path": str(tmp_path / "raw.nii.gz")})
     for stage in (SpatialCorrectionStage(config), LocalizationStage(config), AnatomicalAnalysisStage(config),
                   PlanningStage()):

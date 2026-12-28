@@ -13,10 +13,10 @@ from src.stages.stage_segmentation import SegmentationStage
 _HAND_LABELS = ("carpal", "metacarpal", "phalanges_hand")
 _FOOT_LABELS = ("tarsal", "metatarsal", "phalanges_feet")
 _PARTS = [
-    ("左手", 958, _HAND_LABELS),
-    ("右手", 958, _HAND_LABELS),
-    ("左足", 958, _FOOT_LABELS),
-    ("右足", 958, _FOOT_LABELS),
+    ("左手", 959, _HAND_LABELS),
+    ("右手", 959, _HAND_LABELS),
+    ("左足", 959, _FOOT_LABELS),
+    ("右足", 959, _FOOT_LABELS),
 ]
 _PLANES = ("横状位", "冠状位", "矢状位")
 

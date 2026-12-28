@@ -12,11 +12,11 @@ _CASES = [
     (prefix + name, model, labels)
     for prefix, side in (("左", "left"), ("右", "right"))
     for name, model, labels in (
-        ("腕关节", 958, ("ulna", "radius", "carpal")),
-        ("踝关节", 958, ("tibia", "fibula", "tarsal")),
-        ("肘关节", 958, (f"humerus_{side}", "ulna", "radius")),
-        ("全手", 958, (f"humerus_{side}", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand")),
-        ("全腿", 958, (f"femur_{side}", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet")),
+        ("腕关节", 959, ("ulna", "radius", "carpal")),
+        ("踝关节", 959, ("tibia", "fibula", "tarsal")),
+        ("肘关节", 959, (f"humerus_{side}", "ulna", "radius")),
+        ("全手", 959, (f"humerus_{side}", "ulna", "radius", "carpal", "metacarpal", "phalanges_hand")),
+        ("全腿", 959, (f"femur_{side}", "patella", "tibia", "fibula", "tarsal", "metatarsal", "phalanges_feet")),
     )
 ]
 _PLANES = ("横状位", "冠状位", "矢状位")

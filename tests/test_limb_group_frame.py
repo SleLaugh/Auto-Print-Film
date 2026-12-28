@@ -50,7 +50,7 @@ def _image(part):
     seg = np.zeros((166, 65, 52), dtype=np.uint8)
     names = LIMB_GROUP_LABELS[part]
     if part.endswith("肘关节"):
-        # 958 的肘关节由同侧肱骨、尺骨、桡骨三类标签组成。
+        # 统一模型的肘关节由同侧肱骨、尺骨、桡骨三类标签组成。
         seg[38:115, 33:49, 11:21] = 1
         seg[38:115, 33:49, 21:31] = 2
         seg[38:115, 33:49, 31:41] = 3

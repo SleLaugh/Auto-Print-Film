@@ -61,18 +61,22 @@ def test_production_aliases_are_preserved(migrated_config):
 
 
 @pytest.mark.parametrize("part_name", _PRODUCTION["slice_parts"])
-def test_production_parts_keep_models_pose_and_capabilities(migrated_config, part_name):
+def test_production_parts_migrate_models_and_keep_pose_and_capabilities(migrated_config, part_name):
     legacy = _PRODUCTION["slice_parts"][part_name]
     migrated = migrated_config["slice_parts"][part_name]
     assert migrated["enabled"] == legacy["enabled"]
-    # 当前路由保留原主模型及推理参数，各层厚共用同一主模型。
-    assert migrated["model_rules"] == {
+    # 髋骨从 902 切到四肢统一模型，其余迁移样本保留原主模型及推理参数。
+    expected_models = {
         study: [{
             "scan_thickness_range_mm": {"min": 0.1, "max": 5.0},
             **{k: v for k, v in rules[0].items() if k != "scan_thickness_range_mm"},
         }]
         for study, rules in legacy["model_rules"].items()
     }
+    if part_name == "髋骨":
+        assert expected_models["CT"][0]["model_id"] == 902
+        expected_models["CT"][0]["model_id"] = 959
+    assert migrated["model_rules"] == expected_models
     assert set(migrated["slice_rules"]) == set(legacy["slice_rules"])
     for plane in legacy["slice_rules"]:
         assert set(migrated["slice_rules"][plane]) == set(legacy["slice_rules"][plane])

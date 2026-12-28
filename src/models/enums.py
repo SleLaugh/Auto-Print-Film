@@ -76,7 +76,7 @@ HAND_FOOT_LABELS = {
     SlicePartEnum.左足.value: ("tarsal", "metatarsal", "phalanges_feet"),
     SlicePartEnum.右足.value: ("tarsal", "metatarsal", "phalanges_feet"),
 }
-# 关节按模型骨群定位。958 的肘关节使用同侧肱骨与无侧别尺桡骨，腕踝保留末端骨群。整肢以带侧别的肱骨或股骨为近端锚点，末端保留指趾骨。
+# 关节按模型骨群定位。统一模型的肘关节使用同侧肱骨与无侧别尺桡骨，腕踝保留末端骨群。整肢以带侧别的肱骨或股骨为近端锚点，末端保留指趾骨。
 LIMB_GROUP_LABELS = {
     SlicePartEnum.左腕关节.value: ("ulna", "radius", "carpal"),
     SlicePartEnum.右腕关节.value: ("ulna", "radius", "carpal"),

@@ -46,7 +46,7 @@ def _pieces(labels, label, matrix):
 def _side_humerus_evidence(labels, label_map, matrix, paired_size, groups):
     """统计可用于核对前臂请求侧的左右肱骨主体体量。
 
-    尺骨和桡骨本身没有左右标签。958 同次分割可能带有左右肱骨标签，
+    尺骨和桡骨本身没有左右标签。统一模型同次分割可能带有左右肱骨标签，
     这些标签只作侧别冲突核验，不纳入前臂目标。小碎片和不具备三维支撑
     的误标由 ``_pieces`` 过滤。
     """

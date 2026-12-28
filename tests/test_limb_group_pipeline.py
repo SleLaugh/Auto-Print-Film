@@ -94,7 +94,7 @@ def _run(root, part, kinds=("MPR", "VRT")):
     return response, output, report
 
 
-@pytest.mark.parametrize("part,model", [("腕关节", 958), ("踝关节", 958), ("肘关节", 958), ("全手", 958), ("全腿", 958)])
+@pytest.mark.parametrize("part,model", [("腕关节", 959), ("踝关节", 959), ("肘关节", 959), ("全手", 959), ("全腿", 959)])
 def test_bilateral_group_delivers_each_side_from_one_cached_mask(tmp_path, monkeypatch, part, model):
     root, calls, labels = _fixed_model(tmp_path, monkeypatch, part)
     for side, expected in [("左", "L"), ("右", "R")]:

@@ -117,7 +117,7 @@ def estimate_limb_group_frame(target_mask, image, label_indices_zyx, part):
     if sum(map(len, groups.values())) != np.count_nonzero(target_mask):
         raise ValueError(f"{part} 骨群索引未覆盖完整回正目标")
 
-    # 958 用同侧肱骨与无侧别尺桡骨表示肘关节，仍沿用患者参考轴作为
+    # 统一模型用同侧肱骨与无侧别尺桡骨表示肘关节，仍沿用患者参考轴作为
     # 骨标志不足时的近似回正，不把三根短段误当作腕关节三元组。
     elbow = part.endswith("肘关节")
     if elbow:

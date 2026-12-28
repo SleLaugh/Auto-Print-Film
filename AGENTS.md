@@ -61,7 +61,7 @@
 
 源码开发和 CI 使用 Python 3.10 或 3.11。以下命令从项目根目录运行。在项目 `.venv` 中安装 `requirements-dev.txt`，再按改动选择验证。
 
-- 本机测试数据位于 `/data/Projet_Data/测试数据`，按上肢、下肢、椎、腹部分类，病例目录名称标明部位及侧别等信息。需要真实病例验证时按任务选择并核对对应数据。
+- 本机测试数据位于 `/data/Project_Data/测试数据`，按上肢、下肢、椎、腹部分类，病例目录名称标明部位及侧别等信息。需要真实病例验证时按任务选择并核对对应数据。
 
 - 修改部位配置后，用项目 Python 执行 `python -m json.tool src/config/slice_part_config.json` 和 `python -c "from src.config import load_slice_part_config; load_slice_part_config()"`，分别检查 JSON 语法和业务规则。相关回归可运行 `bash scripts/test.sh tests/test_config_loader.py tests/test_segmentation_model_matching.py`。
 - 修改业务行为时补齐对应回归。Linux/macOS 用 `bash scripts/test.sh`，Windows 用 `.\scripts\test.ps1`，均可追加 pytest 文件或用例参数。检查文档与实现的一致性可运行 `bash scripts/test.sh tests/test_documentation_consistency.py`。

@@ -19,6 +19,7 @@ import tempfile
 import urllib.request
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SOFTWARE_ADMIN_FILE = Path("/data/.apf-software-admin")
 APPLICATION = "AutoPrintFilm"
 ARCHIVE_NAME = "AutoPrintFilm-linux-x64.tar.gz"
 BUILD_TOOL = "AutoPrintFilm dev build"
@@ -203,6 +204,16 @@ def validate_runtime_links(runtime):
                     raise ValueError(f"运行时链接不能指向包外：{path}")
 
 
+def _require_software_admin():
+    """受管工作站由标记文件的所有者安装软件，未启用此约定的主机保持原样。"""
+    try:
+        owner = SOFTWARE_ADMIN_FILE.stat().st_uid
+    except FileNotFoundError:
+        return
+    if owner != os.geteuid():
+        raise PermissionError("本机软件和构建依赖由管理员维护，请联系管理员安装。")
+
+
 def ensure_runtime(source, settings, cache, *, refresh=False):
     key = runtime_key(source, settings)
     runtime_cache = cache / "runtime"
@@ -215,6 +226,7 @@ def ensure_runtime(source, settings, cache, *, refresh=False):
         validate_runtime_links(installed / "python")
         _log("复用独立构建环境缓存。")
         return installed / "python"
+    _require_software_admin()
     archive = download_python(cache, settings)
     temporary = Path(tempfile.mkdtemp(prefix=".install-", dir=runtime_cache))
     try:
@@ -460,6 +472,7 @@ def build_portable(source=PROJECT_ROOT, *, refresh=False, reset_config=True):
 
 
 def install_command(source=PROJECT_ROOT, *, destination=None):
+    _require_software_admin()
     source = Path(source).resolve()
     target = Path(destination) if destination is not None else Path.home() / ".local/bin/dev"
     if target.exists() or target.is_symlink():

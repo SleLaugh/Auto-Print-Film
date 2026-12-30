@@ -37,7 +37,7 @@
         "315": 180.0
     },
     "inference_max_retries": 1,
-    "nnUNet_results": "/data/Project_Data/nnunet/modules",
+    "nnUNet_results": "/data/shared/models",
     "nnUNet_predict_command": "src/inference/nnunet_gpu_export.py",
     "nnUNet_python": "/opt/nnunet/venv/bin/python",
     "pipeline": {

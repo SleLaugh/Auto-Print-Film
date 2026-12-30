@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import shlex
 import subprocess
 import sys
@@ -58,14 +57,47 @@ class BatchTestPlanScriptTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for entry in shlex.split(cases):
                 (Path(directory) / entry.split("|", 1)[0]).mkdir(exist_ok=True)
-            script, substitutions = re.subn(
-                r"^DICOM_ROOT=.*$", "DICOM_ROOT=" + shlex.quote(directory), script, flags=re.MULTILINE,
-            )
-            assert substitutions == 1
-            return subprocess.run(
-                ["bash", "-c", script, str(SCRIPT), "--dry-run"],
+            result_root = Path(directory) / "results"
+            result = subprocess.run(
+                ["bash", str(SCRIPT), "--dry-run"],
                 cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+                env={**os.environ, "LC_ALL": "C", "APF_DICOM_ROOT": directory,
+                     "APF_RESULT_ROOT": str(result_root)},
             )
+            assert not result_root.exists()
+            assert str(result_root / "dry-run") in result.stdout
+            return result
+
+    def test_batch_runs_use_separate_personal_output_directories(self):
+        """用空病例和替身 main.py 验证实际启动路径，不调用影像流水线。"""
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            project = home / "project"
+            script = project / "scripts" / SCRIPT.name
+            script.parent.mkdir(parents=True)
+            script.write_bytes(SCRIPT.read_bytes())
+            python = project / ".venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            (project / "main.py").write_text("print('started')", encoding="utf-8")
+            inputs = home / "data/AutoPrintFilm/batch"
+            (inputs / "颈1_1mm").mkdir(parents=True)
+            env = {**os.environ, "HOME": directory}
+            env.pop("APF_DICOM_ROOT", None)
+            env.pop("APF_RESULT_ROOT", None)
+            for _ in range(2):
+                run = subprocess.run(
+                    ["bash", str(script), "--stop-on-failure"],
+                    cwd=project, capture_output=True, encoding="utf-8", env=env, check=False,
+                )
+                # 只建首例，第二例缺少输入时停止。
+                self.assertEqual(run.returncode, 1)
+                self.assertIn("颈2_1mm|颈椎|missing input", run.stderr)
+            outputs = list((home / "result/AutoPrintFilm/batch").iterdir())
+            self.assertEqual(len(outputs), 2)
+            for output in outputs:
+                log = output / "颈椎_颈1_1mm/log/BatchLog.txt"
+                self.assertEqual(log.read_text(encoding="utf-8").strip(), "started")
 
     def test_dry_run_requests_all_three_planes(self):
         result = self._dry_run_with_case_directories()

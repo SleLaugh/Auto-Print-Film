@@ -19,7 +19,7 @@
 `./build.sh --keep-config`。原来的 `dev build` 仍然可用，直接调用脚本时使用
 `./dev build` 即可。
 
-新克隆的源码无需注册命令即可运行 `./build.sh` 或 `./dev build`。要使用裸命令
+在构建环境已就绪或有权安装构建依赖时，无需注册命令即可运行 `./build.sh` 或 `./dev build`。要使用裸命令
 `dev build`，先注册一次：
 
 ```bash
@@ -31,6 +31,15 @@
 构建工具在项目 `.build-cache/` 中准备固定 Python 和基础依赖，用 PyInstaller **onedir** 打包成可执行程序，验证后输出到 `dist/`。首次需要联网，后续复用缓存。生产端直接运行程序，不需要安装应用 Python 或创建 venv。
 
 nnUNet、PyTorch、CUDA 和模型继续使用现有外部环境，不打入应用包，也不由 `dev build` 安装或修改。构建不修改服务数据库、生产目录、外部推理环境或病例数据。
+
+### 受管工作站的安装权限
+
+工作站用 `/data/.apf-software-admin` 的文件所有者标识软件管理员。只有该用户可运行
+`bash scripts/install_linux.sh`、`./dev install-command`，或在首次构建、依赖变化和
+`--refresh-runtime` 时安装构建依赖。没有该标记的机器沿用原安装流程。
+
+其他开发者使用已配置的 `.venv`。构建缓存匹配且校验通过时可直接构建。
+需要安装或刷新依赖时，请联系管理员配置环境。此检查只覆盖上述项目入口。
 
 ## 2. 发布产物
 
@@ -291,9 +300,9 @@ S1 使用实际 `label_targets`，优先 `vertebrae_S1`、只提供 `sacrum` 时
 
 ```json
 {
-  "nnUNet_results": "/home/peng/03_data/00_nnUnet/model/nnUNet_results",
+  "nnUNet_results": "/data/shared/models",
   "nnUNet_predict_command": "src/inference/nnunet_gpu_export.py",
-  "nnUNet_python": "/home/peng/opt/fsl/bin/python",
+  "nnUNet_python": "/opt/nnunet/venv/bin/python",
   "acceleration_scheme": "scheme6",
   "export_resampling_device_by_model": {
     "292": "gpu",
@@ -321,15 +330,13 @@ S1 使用实际 `label_targets`，优先 `vertebrae_S1`、只提供 `sacrum` 时
 }
 ```
 
-这会使用已有 FSL 环境的 Python 执行项目入口，再调用该环境中的 nnUNet。
+项目入口由外部 Python 执行，调用同一环境中的 nnUNet。
 上述相对脚本路径在源码运行时按应用根目录解析，在发布程序中映射到
 `_internal/nnunet_adapter/nnunet_gpu_export.py`，不受 Worker 当前工作目录影响。
 `nnUNet_python` 必须指向已安装 nnUNet、PyTorch 的外部 Python，不能指向本包的
 `AutoPrintFilm` 可执行程序或仅装有应用依赖的 Python。迁移机器时调整外部 Python
-和模型根目录；模型根目录也可由同名环境变量提供。
-本次源码改造使用的配置文件为
-`/home/peng/03_data/demo/code/AutoPrintFilm/src/config/nnuNet_config.json`。
-第 3 节所列发布服务目录不是本次源码修改目标；部署时须重新构建并更新该目录的程序和配置。
+和模型根目录。非空的 `nnUNet_results` 环境变量优先于 JSON 中的模型路径。
+修改源码中的 `src/config/nnuNet_config.json` 不会自动更新已部署的程序目录。
 旧发布包必须先重新 `dev build` 并更新完整应用目录，确认包含上述适配脚本后再使用
 此配置；仅修改旧包的 JSON 不会增加 GPU 能力。升级后修改路径配置在下一次任务
 启动生效，无需再次打包或修改 Worker。不需要把方案压缩包、基准脚本或测试报告放进发布目录。
@@ -395,7 +402,7 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 ```json
 {
   "nnUNet_predict_command": "nnUNetv2_predict",
-  "nnUNet_python": "/home/peng/opt/fsl/bin/python",
+  "nnUNet_python": "/opt/nnunet/venv/bin/python",
   "acceleration_scheme": "scheme2"
 }
 ```

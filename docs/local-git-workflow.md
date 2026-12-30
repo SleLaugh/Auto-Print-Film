@@ -1,5 +1,7 @@
 # 本地单分支送测与发布
 
+Git 的本地远端使用解析后的绝对路径。
+
 日常只记两个位置：在 VS Code 的 **dev** 行点「同步更改」是本机送测，在 **test** 行点「同步更改」是向 GitHub 同步。发布时，以已经验收的提交号为准。
 
 ```mermaid
@@ -11,8 +13,8 @@ flowchart LR
 
 | 位置 | 用途 | 本地 main 跟踪谁 | 默认推送到 |
 | --- | --- | --- | --- |
-| `/data/code/Auto-Print-Film/dev` | 开发、暂存、提交 | `test/main` | 本机 `/data/code/Auto-Print-Film/test` |
-| `/data/code/Auto-Print-Film/test` | 验收、发布 | `origin/main` | GitHub 的 `SleLaugh/Auto-Print-Film` |
+| `$HOME/code/Auto-Print-Film/dev` | 开发、暂存、提交 | `test/main` | 本机 `$HOME/code/Auto-Print-Film/test` |
+| `$HOME/code/Auto-Print-Film/test` | 验收、发布 | `origin/main` | GitHub 的 `SleLaugh/Auto-Print-Film` |
 
 ## 从修改到发布
 
@@ -31,7 +33,7 @@ flowchart LR
 | 本轮收到了哪些文件、改了几行 | 在 `test` 比较**上次记录的送测提交**与当前 `HEAD`。上次已发布版本与上次送测版本可能不同。 |
 
 ```bash
-cd /data/code/Auto-Print-Film
+cd "$HOME/code/Auto-Print-Film"
 git -C dev log -1 --oneline
 git -C test log -1 --oneline
 git -C test status --short --branch
@@ -40,7 +42,7 @@ git -C test status --short --branch
 将下列命令中的 `上次送测提交号` 替换为实际提交号。`--stat` 按文件汇总增删，去掉该选项可逐行查看差异。
 
 ```bash
-cd /data/code/Auto-Print-Film/test
+cd "$HOME/code/Auto-Print-Film/test"
 git log --oneline 上次送测提交号..HEAD
 git diff --stat 上次送测提交号 HEAD
 ```
@@ -62,8 +64,8 @@ git diff --stat 上次送测提交号 HEAD
 两个目录是独立的 Git 仓库，各自只用本地 `main`。以下命令用于新机器：假定 `dev` 已检出 `main`，`origin` 已指向项目 GitHub 仓库，测试目录和名为 `test` 的远端尚未创建。
 
 ```bash
-cd /data/code/Auto-Print-Film/dev
-test_repo=/data/code/Auto-Print-Film/test
+cd "$HOME/code/Auto-Print-Film/dev"
+test_repo="$(realpath -m "$HOME/code/Auto-Print-Film/test")"
 git clone --no-local --single-branch --branch main . "$test_repo"
 git -C "$test_repo" remote set-url origin "$(git remote get-url origin)"
 git -C "$test_repo" remote set-url --push origin "$(git remote get-url --push origin)"
@@ -82,7 +84,7 @@ git config push.default current
 GitHub CLI 的登录保存在当前系统用户下。本机在 `test` 的仓库级配置中指定 GitHub 凭据助手。换机后可以在 `test` 中按下面的步骤重新认证；`gh` 需已安装并在命令路径中。浏览器里的设备码使用当次登录生成的值。
 
 ```bash
-cd /data/code/Auto-Print-Film/test
+cd "$HOME/code/Auto-Print-Film/test"
 gh auth login --hostname github.com --git-protocol https --web
 git config --local credential.https://github.com.helper "!$(command -v gh) auth git-credential"
 git push --dry-run

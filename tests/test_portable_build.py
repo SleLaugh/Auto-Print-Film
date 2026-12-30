@@ -19,7 +19,8 @@ def write_json(path, value):
 
 
 @pytest.fixture(autouse=True)
-def forbid_downloads(monkeypatch):
+def forbid_downloads(monkeypatch, tmp_path):
+    monkeypatch.setattr(build_portable, "SOFTWARE_ADMIN_FILE", tmp_path / "software-admin")
     monkeypatch.setattr(
         build_portable.urllib.request, "urlopen",
         Mock(side_effect=AssertionError("Tests must not download a runtime")),
@@ -666,3 +667,31 @@ def test_cache_key_is_stable_for_settings_order_and_application_only_changes(sou
     write_json(source / "src/config/slice_part_config.json", {"operator": "new configuration"})
 
     assert build_portable.runtime_key(source, reordered) == original
+
+
+def test_managed_host_rejects_install_for_non_owner(monkeypatch, tmp_path):
+    marker = build_portable.SOFTWARE_ADMIN_FILE
+    marker.touch()
+    build_portable._require_software_admin()
+    uid = marker.stat().st_uid
+    monkeypatch.setattr(build_portable.os, "geteuid", lambda: uid + 1)
+    with pytest.raises(PermissionError, match="管理员"):
+        build_portable.install_command(destination=tmp_path / "dev")
+    assert not (tmp_path / "dev").is_symlink()
+
+
+def test_managed_host_allows_non_owner_to_reuse_but_not_install_or_refresh(monkeypatch, tmp_path):
+    marker = build_portable.SOFTWARE_ADMIN_FILE
+    marker.touch()
+    uid = marker.stat().st_uid
+    monkeypatch.setattr(build_portable.os, "geteuid", lambda: uid + 1)
+    monkeypatch.setattr(build_portable, "runtime_key", lambda source, settings: "test")
+    with pytest.raises(PermissionError, match="管理员"):
+        build_portable.ensure_runtime(tmp_path, {}, tmp_path)
+
+    runtime = tmp_path / "runtime/test/python"
+    runtime.mkdir(parents=True)
+    write_json(runtime.parent / "READY.json", {"key": "test"})
+    assert build_portable.ensure_runtime(tmp_path, {}, tmp_path) == runtime
+    with pytest.raises(PermissionError, match="管理员"):
+        build_portable.ensure_runtime(tmp_path, {}, tmp_path, refresh=True)

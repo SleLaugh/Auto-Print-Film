@@ -12,6 +12,18 @@ AutoPrintFilm 从 DICOM 序列生成成片、定位图和交付报告。纯 [ORI
 相同影像序列可选启用跨序列缓存复用，默认关闭。服务仅额外传同一检查的母目录，
 Python 内部判断影像与切割配置是否匹配；用法见 [相同序列缓存复用](docs/series-reuse.md)。
 
+## 本机开发入口
+
+VS Code 可直接打开 `$HOME/code/Auto-Print-Film/dev`。运行“调试 main.py”时，
+从个人入口 `$HOME/data/AutoPrintFilm/debug-input` 读取输入。按实际序列核对部位与层厚。
+调试器在当前进程执行原来的 `main.py`，结果和缓存分别写入
+`$HOME/result/AutoPrintFilm/debug/<本次目录>` 与 `$HOME/cache/AutoPrintFilm/debug/<本次目录>`。
+同一人连续或同时调试也不会清理前一次的成片。命令行服务仍由调用方指定输入、输出和缓存。
+
+受管工作站提供预先配置的 `.venv`。安装项目依赖、注册 `dev` 命令和新建或刷新构建环境
+由管理员负责。已有构建缓存匹配时仍可直接运行 `./dev build`。
+详见[受管工作站的安装权限](docs/production.md#受管工作站的安装权限)。
+
 ## 环境要求
 
 - 源码开发：Python 3.10 或 3.11、pip；发布程序已自带应用运行时
@@ -35,10 +47,10 @@ JSON 配置外置于产物的 `src/config/`，可直接编辑；每次构建默�
 JSON 配置，应用目录和压缩包都会包含。仅在需要沿用上次 `dist` 中的配置修改时使用
 `./build.sh --keep-config`，也可以使用 `dev build --keep-config`。
 nnUNet、PyTorch 和模型继续使用外部环境，通过 `nnuNet_config.json` 配置路径，不打入包。
-新机器克隆项目后可以直接使用 `./build.sh` 或 `./dev build`。如果希望使用裸命令
+在非受管机器上，克隆项目后可以直接使用 `./build.sh` 或 `./dev build`。如果希望使用裸命令
 `dev build`，再运行一次 `./dev install-command`。
 当前 .NET Worker 初始化时校验 `ExecutablePath`。路径为空或文件不存在时初始化失败；配置有效时直接启动该程序。服务调用路径示例为
-`/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm`；移动目录后同步调整
+`/opt/AutoSliceServer/AutoPrintFilm`；移动目录后同步调整
 服务配置中的 `ExecutablePath`。只有使用尚未支持该字段的旧 Worker 时，才需先改造并
 重新发布 Worker。
 解压、Worker 构建和配置步骤见 [发布部署手册](docs/production.md)。当前构建基线为
@@ -47,7 +59,7 @@ Ubuntu 22.04 Linux x86_64，其他平台需另行验证兼容性。
 
 ## Linux / macOS 安装依赖
 
-在一台新电脑上下载项目后，进入项目目录运行：
+以下安装步骤适用于非受管机器。下载项目后，在终端执行
 
 ```bash
 git clone <你的仓库地址>
@@ -107,9 +119,9 @@ src/config/nnuNet_config.json
 
 ```json
 {
-  "nnUNet_results": "/home/peng/03_data/00_nnUnet/model/nnUNet_results",
+  "nnUNet_results": "/data/shared/models",
   "nnUNet_predict_command": "src/inference/nnunet_gpu_export.py",
-  "nnUNet_python": "/home/peng/opt/fsl/bin/python",
+  "nnUNet_python": "/opt/nnunet/venv/bin/python",
   "acceleration_scheme": "scheme6",
   "export_resampling_device_by_model": {
     "292": "gpu",
@@ -471,17 +483,10 @@ python main.py -h
 
 ## 批量测试计划
 
-仓库提供了固定病例清单脚本，用于批量执行本机测试影像。脚本读取：
-
-```text
-/home/peng/03_data/demo/Image/dicom
-```
-
-结果输出到：
-
-```text
-/home/peng/03_data/demo/Image/result
-```
+脚本从 `$HOME/data/AutoPrintFilm/batch/<清单目录名>` 读取序列。可以用个人链接指向获准的共享样例，
+也可以用 `APF_DICOM_ROOT` 指定平铺的输入目录。默认结果根为 `$HOME/result/AutoPrintFilm/batch`，
+可用 `APF_RESULT_ROOT` 指定其他个人结果根。每次正式执行会新建一个批次目录。
+预演显示 `dry-run` 占位目录，不创建结果。缺少输入时对应任务跳过，脚本最终返回 1。
 
 批量脚本会显式向 `main.py` 传入 `--plane_configs`，每个病例都会请求
 `横状位`、`矢状位`、`冠状位` 三个状位，并为每个状位输出骨窗、肺窗、
@@ -533,7 +538,7 @@ bash scripts/batch_test_plan.sh --jobs 2 --stop-on-failure
 并发任务的单例日志写入各病例输出目录下与 `report.json` 同级的 `log/`：
 
 ```text
-/home/peng/03_data/demo/Image/result/<病例输出目录>/log
+$HOME/result/AutoPrintFilm/batch/<批次>/<病例输出目录>/log
 ```
 
 程序自身的 `RunLog`、`DebugLog`、`ErrorLog` 也统一保存在该目录中，原有日志正文、
@@ -559,8 +564,8 @@ stdout/stderr 各自末尾最多 64 KiB，其余日志开关保持原值；显�
 
 ```bash
 python -m scripts.compare_results \
-  /home/peng/03_data/demo/Image/result/基准病例 \
-  /home/peng/03_data/demo/Image/result/待比较病例
+  "$HOME/result/AutoPrintFilm/batch/基准批次/病例" \
+  "$HOME/result/AutoPrintFilm/batch/待比较批次/病例"
 ```
 
 报告一致时退出码为 `0`；发现状态、部位、层厚、状位或切片数量差异时，输出差异路径并以

@@ -225,9 +225,9 @@ nnUNet_results/Dataset<ID>_<名称>/
 
 ```json
 {
-  "nnUNet_results": "/home/peng/03_data/00_nnUnet/model/nnUNet_results",
+  "nnUNet_results": "/data/shared/models",
   "nnUNet_predict_command": "src/inference/nnunet_gpu_export.py",
-  "nnUNet_python": "/home/peng/opt/fsl/bin/python",
+  "nnUNet_python": "/opt/nnunet/venv/bin/python",
   "acceleration_scheme": "scheme6",
   "export_resampling_threads": 4,
   "export_resampling_device_by_model": {
@@ -277,8 +277,8 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 无需将当前的 `4` 改成 `1`。输出保留现有 float32 插值与类型转换顺序；方案 6 在 GPU
 直接比较分数、保留最大分数的标签，输入 cubic 则以 float64 工作精度匹配原来的半像素
 坐标和范围裁剪，不改变裁剪、临时掩膜创建和归一化。
-方案 6 还需要外部 nnUNet Python 可导入 CuPy；本机 `/home/peng/opt/fsl/bin/python`
-已安装 CuPy 13.6.0 和 fastrlock 0.8.3。也可用环境变量 `GPU_INPUT_CUPY_PATH` 指定独立
+方案 6 还需要外部 nnUNet Python 可导入 CuPy，并能在目标机上执行 GPU 三次插值。
+也可用环境变量 `GPU_INPUT_CUPY_PATH` 指定独立
 依赖目录。输入 GPU 失败会明确报错，标签合并不支持的情况会记录回退原因。
 切换方案或设备只影响后续实际推理；已有本地分割缓存仍可能直接复用。需要确认新配置的
 输出时，使用新的缓存和输出目录，并查看该次 `nnunet-*.stdout.log` 中的实际处理记录。

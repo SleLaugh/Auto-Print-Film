@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -u
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
-DICOM_ROOT="/home/peng/03_data/demo/Image/dicom"
-RESULT_ROOT="/home/peng/03_data/demo/Image/result"
+DICOM_ROOT="${APF_DICOM_ROOT:-$HOME/data/AutoPrintFilm/batch}"
+RESULT_ROOT="${APF_RESULT_ROOT:-$HOME/result/AutoPrintFilm/batch}"
 PYTHON_BIN=".venv/bin/python"
 # 格式: "切割部位|状位|切割方式|层厚(mm)|层间距(mm)[|FillPercent[|SliceImageCount]]"
 # 同一部位和状位可以配置多条，批量请求会按此处顺序全部保留。
@@ -217,10 +217,18 @@ wait_for_all() {
     done
 }
 
+# 主程序会清理旧输出。每批独占一个目录，预演只显示示意路径。
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    run_dir="$RESULT_ROOT/dry-run"
+else
+    mkdir -p -- "$RESULT_ROOT" || exit 1
+    run_dir="$(mktemp -d "$RESULT_ROOT/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")" || exit 1
+fi
+
 for index in "${!CASES[@]}"; do
     IFS='|' read -r dicom_name result_name slice_part scan_thickness <<< "${CASES[$index]}"
     input_dir="$DICOM_ROOT/$dicom_name"
-    output_dir="$RESULT_ROOT/$result_name"
+    output_dir="$run_dir/$result_name"
 
     printf '\n[%02d/%02d] %s -> %s (%s)\n' "$((index + 1))" "${#CASES[@]}" "$input_dir" "$output_dir" "$slice_part"
 
@@ -252,7 +260,8 @@ for index in "${!CASES[@]}"; do
     )
 
     printf '命令:'
-    printf ' %q' "${cmd[@]}"
+    # 只为命令回显指定 UTF-8，避免 C 环境将中文路径转义为八进制。
+    LC_ALL=C.UTF-8 printf ' %q' "${cmd[@]}"
     printf '\n'
 
     if [[ "$DRY_RUN" -eq 1 ]]; then

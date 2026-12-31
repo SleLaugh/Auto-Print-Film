@@ -8,9 +8,18 @@
 
 ## 输入清单与参数
 
-脚本从 `$HOME/data/AutoPrintFilm/batch/<清单目录名>` 读取序列。可以用个人链接指向获准的共享样例，
-也可以用 `APF_DICOM_ROOT` 指定平铺的输入目录。默认结果根为 `$HOME/result/AutoPrintFilm/batch`，
-可用 `APF_RESULT_ROOT` 指定其他个人结果根。每次正式执行会新建一个批次目录。
+先把下面的示例替换成自己的目录，在运行脚本的同一终端中设置。输入、结果根目录缺一项就会提示并退出，退出码为 2。
+
+```bash
+export APF_DICOM_ROOT="/path/to/series"
+export APF_RESULT_ROOT="/path/to/results"
+# 可选。如需跨批次复用同一序列的缓存，再设置这一项。
+export APF_CACHE_ROOT="/path/to/cache"
+```
+
+脚本将 `$APF_DICOM_ROOT/<清单目录名>` 传给 `-i`，每次正式执行在 `$APF_RESULT_ROOT` 下新建独占批次，
+用各病例的子目录作为 `-o`。只有设置了 `APF_CACHE_ROOT` 才会把 `$APF_CACHE_ROOT/<清单目录名>` 传给 `-c`。
+同名输入换成其他序列时必须更换缓存根。无需持久缓存时执行 `unset APF_CACHE_ROOT`。
 预演显示 `dry-run` 占位目录，不创建结果。缺少输入时对应任务跳过，脚本最终返回 1。
 
 批量脚本会显式向 `main.py` 传入 `--plane_configs`，每个病例都会请求
@@ -67,7 +76,7 @@ bash scripts/batch_test_plan.sh --jobs 2 --stop-on-failure
 并发任务的单例日志写入各病例输出目录下与 `report.json` 同级的 `log/`：
 
 ```text
-$HOME/result/AutoPrintFilm/batch/<批次>/<病例输出目录>/log
+$APF_RESULT_ROOT/<批次>/<病例输出目录>/log
 ```
 
 程序自身的 `RunLog`、`DebugLog`、`ErrorLog` 也统一保存在该目录中，原有日志正文、
@@ -95,8 +104,8 @@ stdout/stderr 各自末尾最多 64 KiB，其余日志开关保持原值；显�
 
 ```bash
 python -m scripts.compare_results \
-  "$HOME/result/AutoPrintFilm/batch/基准批次/病例" \
-  "$HOME/result/AutoPrintFilm/batch/待比较批次/病例"
+  "$APF_RESULT_ROOT/基准批次/病例" \
+  "$APF_RESULT_ROOT/待比较批次/病例"
 ```
 
 报告一致时退出码为 `0`；发现状态、部位、层厚、状位或切片数量差异时，输出差异路径并以

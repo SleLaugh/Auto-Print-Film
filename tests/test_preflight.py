@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.config import AppConfig, NnUNetConfig
 from src.core.capabilities import CapabilityRegistry
@@ -184,6 +185,26 @@ class PreflightTest(unittest.TestCase):
                     validator.validate(request, AppConfig(nnunet=NnUNetConfig(results=results)))
 
             self.assertFalse(output_dir.exists())
+
+    def test_preflight_distinguishes_missing_file_and_broken_input_link(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "file").touch()
+            (root / "link").symlink_to(root / "missing", target_is_directory=True)
+            for name, message in (("missing", "输入目录不存在"), ("file", "输入路径不是目录"),
+                                  ("link", "输入目录的软链接已失效")):
+                request = make_request("肺部", "MPR", "横状位", str(root / name), str(root / "out"))
+                with self.subTest(name=name), self.assertRaises(RequestValidationError) as error:
+                    PreflightValidator().validate(request, AppConfig())
+                self.assertEqual(str(error.exception), f"{message}：{root / name}")
+            self.assertFalse((root / "out").exists())
+
+    def test_input_access_error_is_distinct_from_a_missing_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            request = make_request("肺部", "MPR", "横状位", directory, directory + "-out")
+            with patch("src.core.preflight.os.access", return_value=False):
+                with self.assertRaisesRegex(RequestValidationError, "没有权限读取输入目录"):
+                    PreflightValidator().validate(request, AppConfig())
 
     def test_preflight_rejects_output_containing_input(self):
         """验证 `test_preflight_rejects_output_containing_input` 场景符合预期。"""

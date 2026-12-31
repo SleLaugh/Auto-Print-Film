@@ -48,7 +48,7 @@ def check_packaging():
     assert pose["status"] in {"accepted", "unchanged"}, pose
     assert np.allclose(normal, [1.0, 0.0, 0.0], atol=0.02), normal
     array = np.arange(16, dtype=np.uint16).reshape(4, 4)
-    with tempfile.TemporaryDirectory(prefix="autoprintfilm-library-check-") as directory:
+    with tempfile.TemporaryDirectory(prefix="portable-library-check-") as directory:
         path = Path(directory) / "synthetic.nii.gz"
         sitk.WriteImage(sitk.GetImageFromArray(array), str(path))
         assert np.array_equal(sitk.GetArrayFromImage(sitk.ReadImage(str(path))), array)

@@ -76,7 +76,7 @@ def simulated_runtime(tmp_path, monkeypatch):
     def freeze(source, build_runtime, temporary):
         assert build_runtime == runtime
         assert (source / "AutoPrintFilm.spec").is_file()
-        application = temporary / "pyinstaller-output/AutoPrintFilm"
+        application = temporary / "pyinstaller-output" / build_portable.APPLICATION
         (application / "_internal").mkdir(parents=True)
         executable = application / "AutoPrintFilm"
         executable.write_bytes(b"executable stand-in")
@@ -106,7 +106,7 @@ def simulated_runtime(tmp_path, monkeypatch):
 
 def archived_json(archive, relative):
     with tarfile.open(archive, "r:gz") as bundle:
-        with bundle.extractfile(f"AutoPrintFilm/{relative}") as stream:
+        with bundle.extractfile(f"{build_portable.APPLICATION}/{relative}") as stream:
             return json.load(stream)
 
 
@@ -177,7 +177,7 @@ def test_default_rebuild_publishes_all_current_source_json_in_directory_and_arch
         assert archived_json(archive, relative) == json.loads(path.read_text(encoding="utf-8"))
         assert manifest["files"][relative] == hashlib.sha256(path.read_bytes()).hexdigest()
     with tarfile.open(archive, "r:gz") as bundle:
-        assert "AutoPrintFilm/src/config/operator-extra.json" not in bundle.getnames()
+        assert f"{build_portable.APPLICATION}/src/config/operator-extra.json" not in bundle.getnames()
 
 
 def test_keep_config_still_publishes_new_source_configuration(source, simulated_runtime):
@@ -237,7 +237,7 @@ def test_invalid_operator_json_aborts_without_replacing_previous_artifacts(sourc
         build_portable.build_portable(source, reset_config=False)
 
     assert artifact_snapshot(source / "dist") == before
-    assert not list((source / "dist").glob(".autoprintfilm-build-*"))
+    assert not list((source / "dist").glob(".portable-build-*"))
 
 
 def test_build_constraints_stay_in_the_source_project(source, simulated_runtime):
@@ -246,7 +246,7 @@ def test_build_constraints_stay_in_the_source_project(source, simulated_runtime)
     assert not (output / "constraints-build.txt").exists()
     assert (source / "constraints-build.txt").read_text(encoding="utf-8") == "stub==1.0\n"
     with tarfile.open(source / "dist" / build_portable.ARCHIVE_NAME, "r:gz") as bundle:
-        assert "AutoPrintFilm/constraints-build.txt" not in bundle.getnames()
+        assert f"{build_portable.APPLICATION}/constraints-build.txt" not in bundle.getnames()
     assert json.loads((output / "PORTABLE.json").read_text(encoding="utf-8"))["build_tool"] == (
         "AutoPrintFilm dev build"
     )
@@ -278,13 +278,13 @@ def test_application_bundle_declares_external_inference_and_excludes_legacy_inst
     for relative, digest in manifest["files"].items():
         assert digest == hashlib.sha256((output / relative).read_bytes()).hexdigest()
     with tarfile.open(source / "dist" / build_portable.ARCHIVE_NAME, "r:gz") as bundle:
-        assert not any(name.startswith("AutoPrintFilm/scripts/") for name in bundle.getnames())
+        assert not any(name.startswith(f"{build_portable.APPLICATION}/scripts/") for name in bundle.getnames())
         assert not any(name.endswith(".py") for name in bundle.getnames())
 
 
 @pytest.mark.parametrize("marker", [None, {"build_tool": "another build tool"}])
 def test_unknown_output_is_rejected_without_installing_or_changing_it(source, simulated_runtime, marker):
-    output = source / "dist/AutoPrintFilm"
+    output = source / "dist" / build_portable.APPLICATION
     output.mkdir(parents=True)
     (output / "keep.txt").write_text("operator-owned directory", encoding="utf-8")
     if marker is not None:
@@ -301,7 +301,7 @@ def test_unknown_output_is_rejected_without_installing_or_changing_it(source, si
     assert artifact_snapshot(source / "dist") == before
 
 
-@pytest.mark.parametrize("relative", ["dist", ".build-cache", "dist/AutoPrintFilm"])
+@pytest.mark.parametrize("relative", ["dist", ".build-cache", f"dist/{build_portable.APPLICATION}"])
 def test_symlink_build_directories_do_not_redirect_builds(source, simulated_runtime, tmp_path, relative):
     target = tmp_path / "operator-owned directory"
     target.mkdir()
@@ -373,7 +373,7 @@ def test_validation_failure_leaves_previous_three_artifacts_and_unrelated_dist_f
         build_portable.build_portable(source)
 
     assert artifact_snapshot(source / "dist") == before
-    assert not list((source / "dist").glob(".autoprintfilm-build-*"))
+    assert not list((source / "dist").glob(".portable-build-*"))
 
 
 def test_freeze_failure_preserves_previous_artifacts_and_operator_configuration(source, simulated_runtime):
@@ -388,7 +388,7 @@ def test_freeze_failure_preserves_previous_artifacts_and_operator_configuration(
         build_portable.build_portable(source)
 
     assert artifact_snapshot(source / "dist") == before
-    assert not list((source / "dist").glob(".autoprintfilm-build-*"))
+    assert not list((source / "dist").glob(".portable-build-*"))
 
 
 @pytest.mark.parametrize("failed_artifact", ["archive", "checksum"])
@@ -415,7 +415,7 @@ def test_publish_failure_restores_every_previous_artifact(
         build_portable.build_portable(source)
 
     assert artifact_snapshot(source / "dist") == before
-    assert not list((source / "dist").glob(".autoprintfilm-build-*"))
+    assert not list((source / "dist").glob(".portable-build-*"))
 
 
 def write_tar(path, members):

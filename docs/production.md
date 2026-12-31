@@ -85,21 +85,21 @@ nnUNet、PyTorch、CUDA 和模型继续使用现有外部环境，不打入应�
 sha256sum -c AutoPrintFilm-linux-x64.tar.gz.sha256
 ```
 
-以下是一处已有部署的路径示例。请按目标机的位置设置程序和外置配置路径。
+以下是 Worker 工作目录内的相对路径示例。请按目标机的位置设置程序和外置配置路径。
 
 ```text
-程序：/home/peng/03_data/demo/Project/发布/AutoSliceServer/AutoPrintFilm
-配置：/home/peng/03_data/demo/Project/发布/AutoSliceServer/src/config/*.json
+程序：AutoSliceServer/AutoPrintFilm
+配置：AutoSliceServer/src/config/*.json
 ```
 
-应用目录的位置可自行选择。以下使用 `/home/peng/03_data/production/AutoPrintFilm` 演示
-首次部署，不要求将已经可用的服务移到该目录。确认校验输出 `OK` 后执行：
+首次部署时，自行指定一个尚不存在的应用目录。确认校验输出 `OK` 后，去掉压缩包最外层目录再解压，
+使程序与 `src` 直接位于所选目录下。已有部署无需移动。
 
 ```bash
-test ! -e /home/peng/03_data/production/AutoPrintFilm && \
-mkdir -p /home/peng/03_data/production && \
-tar -xzf AutoPrintFilm-linux-x64.tar.gz -C /home/peng/03_data/production && \
-/home/peng/03_data/production/AutoPrintFilm/AutoPrintFilm --help
+APP_DIR="$PWD/AutoSliceServer"
+mkdir -- "$APP_DIR" && \
+tar -xzf AutoPrintFilm-linux-x64.tar.gz --strip-components=1 -C "$APP_DIR" && \
+"$APP_DIR/AutoPrintFilm" --help
 ```
 
 最后一条只查看帮助，不检查外部模型或运行病例。服务账号须能读取、执行完整程序目录，访问外部推理环境、模型和输入，并写入任务缓存、输出及日志。

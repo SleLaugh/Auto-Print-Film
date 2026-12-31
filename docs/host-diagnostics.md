@@ -13,7 +13,7 @@
 
 ## 容量日志开关与存放位置
 
-容量指标独立写入 `/var/log/autoprintfilm-host/DebugCapacity/host-YYYY-MM-DD.jsonl`，
+容量指标独立写入 `/var/log/slice-host/DebugCapacity/host-YYYY-MM-DD.jsonl`，
 不写业务 `RunLog`。服务必须通过 `--logger-config` 指向**实际生产外置**
 `logger_config.json`，跟随其中的 `debug_log_file_enabled` 开关。
 示例中的 `/REPLACE_WITH_PRODUCTION_PATH/logger_config.json` 必须在安装时替换；
@@ -35,7 +35,8 @@ systemd 仍可能创建日志根目录，这是服务的目录管理。读取小
 `collect_host_diagnostics.py --output <目录>` 按 UTC 日期写入 `host-YYYY-MM-DD.jsonl`。
 每条包含时间与 boot ID、CPU 增量、load、可用内存/swap、PSI、相关进程 PID/PPID、
 RSS/线程数/CPU、磁盘可用空间、磁盘 I/O 增量、温度以及采集耗时/读取错误。
-不保存完整命令行，进程识别按实际入口而非参数中的仓库路径；排除采集器与测试入口。
+不保存完整命令行，排除采集器与测试入口。源码任务按 `main.py` 和输入、输出、`--scan_thickness` 参数识别，
+工作副本可放在任意目录。
 打包程序同参数父子仍保留资源行，外层标为 `role=launcher`，服务进程为 `service`，
 普通 Python 也可能保留。它们只是资源分类，不能据进程数推断实际病例并发；
 实际并发以应用容量事件为准。多进程 RSS 相加还可能重复计算共享内存。
@@ -358,9 +359,9 @@ python3 scripts/collect_host_diagnostics.py --help
 python3 scripts/capture_kernel_evidence.py --help
 cat scripts/autoprintfilm-host-diagnostics.service.example
 
-sudo install -d -o root -g root -m 0755 /opt/autoprintfilm-diagnostics
-sudo install -o root -g root -m 0755 scripts/collect_host_diagnostics.py /opt/autoprintfilm-diagnostics/
-sudo install -o root -g root -m 0755 scripts/capture_kernel_evidence.py /opt/autoprintfilm-diagnostics/
+sudo install -d -o root -g root -m 0755 /opt/slice-diagnostics
+sudo install -o root -g root -m 0755 scripts/collect_host_diagnostics.py /opt/slice-diagnostics/
+sudo install -o root -g root -m 0755 scripts/capture_kernel_evidence.py /opt/slice-diagnostics/
 sudo install -o root -g root -m 0644 scripts/autoprintfilm-host-diagnostics.service.example /etc/systemd/system/autoprintfilm-host-diagnostics.service
 sudoedit /etc/systemd/system/autoprintfilm-host-diagnostics.service
 # 在 ExecStart 中把 logger-config 占位路径换成实际生产外置 logger_config.json。
@@ -370,8 +371,8 @@ sudo systemctl enable --now autoprintfilm-host-diagnostics.service
 sudo systemctl status autoprintfilm-host-diagnostics.service --no-pager
 ```
 
-示例安装位置是 `/opt/autoprintfilm-diagnostics`，输出位置是
-`/var/log/autoprintfilm-host`，目录由 root 拥有，`adm` 组可读，其他用户不能访问。
+示例安装位置是 `/opt/slice-diagnostics`，输出位置是
+`/var/log/slice-host`，目录由 root 拥有，`adm` 组可读，其他用户不能访问。
 脚本及安装目录由 root 拥有，普通业务用户不能修改 root 服务执行的脚本。
 服务只轮询容量开关；不自动调用内核证据脚本，避免关闭 debug 时仍采集内核日志。
 `ProtectHome=read-only` 允许读取位于 `/home` 的生产配置。
@@ -382,20 +383,20 @@ sudo systemctl status autoprintfilm-host-diagnostics.service --no-pager
 如只需短时观察，可手动采 6 条样本，不安装服务：
 
 ```bash
-python3 scripts/collect_host_diagnostics.py --output /tmp/autoprintfilm-host-observation/DebugCapacity --interval 5 --gpu --gpu-interval 5 --samples 6 --logger-config /REPLACE_WITH_PRODUCTION_PATH/logger_config.json
+python3 scripts/collect_host_diagnostics.py --output /tmp/slice-host-observation/DebugCapacity --interval 5 --gpu --gpu-interval 5 --samples 6 --logger-config /REPLACE_WITH_PRODUCTION_PATH/logger_config.json
 ```
 
 替换上述配置路径后，只有该配置开启 debug 才写入样本，否则 6 轮检查后退出且不创建输出。
 需要保存重启前内核证据时，独立手动运行以下命令；它不由容量服务自动触发：
 
 ```bash
-python3 scripts/capture_kernel_evidence.py --output /tmp/autoprintfilm-kernel-evidence
+python3 scripts/capture_kernel_evidence.py --output /tmp/slice-kernel-evidence
 ```
 
 ## 本机用户级服务方案
 
 不需要 root 的用户级服务也可按同一开关运行。先确认本机没有重复的采集器，
-再使用以下本机实际路径；部署目录变化时同步修改。用户服务仅记录容量指标，
+再将示例中的脚本目录、输出目录和外置日志配置替换成实际路径。用户服务仅记录容量指标，
 不会触发业务重启、内核采集或改变并发。
 
 ```bash
@@ -411,7 +412,7 @@ CPUWeight=10
 IOWeight=10
 UMask=0027
 NoNewPrivileges=true
-ExecStart=/usr/bin/python3 /home/peng/03_data/demo/code/AutoPrintFilm/scripts/collect_host_diagnostics.py --output /home/peng/03_data/demo/code/AutoPrintFilm/outputs/diagnostics/DebugCapacity --interval 5 --gpu --gpu-interval 5 --logger-config /home/peng/03_data/demo/Project/发布/AutoSliceServer/src/config/logger_config.json
+ExecStart=/usr/bin/python3 /path/to/source/scripts/collect_host_diagnostics.py --output /path/to/diagnostics/DebugCapacity --interval 5 --gpu --gpu-interval 5 --logger-config /path/to/app/src/config/logger_config.json
 Restart=on-failure
 RestartSec=10
 

@@ -12,11 +12,20 @@
 
 ## VS Code 调试与受管工作站
 
-VS Code 统一打开 `$HOME/code/AI切图/AI切图.code-workspace`，在切图服务的个人开发分支调试。本机使用 `切图服务 · sle`。运行“调试 main.py”时，
-从个人入口 `$HOME/data/AutoPrintFilm/debug-input` 读取输入。按实际序列核对部位与层厚。
-调试器在当前进程执行原来的 `main.py`，结果和缓存分别写入
-`$HOME/result/AutoPrintFilm/debug/<本次目录>` 与 `$HOME/cache/AutoPrintFilm/debug/<本次目录>`。
-同一人连续或同时调试也不会清理前一次的成片。命令行服务仍由调用方指定输入、输出和缓存。
+打开个人分支，在 [launch.json](../../.vscode/launch.json) 的“调试 main.py”中填写 `args`。
+若在多根工作区选择工作区级调试项，请改对应 `.code-workspace` 里的 `launch.configurations`。
+两种入口都用当前分支的解释器直接运行 `main.py`。分支配置以共享的 `肺1_1mm` 为例，
+结果和缓存分别写到 `${userHome}/result/肺1/肺1_1mm` 和 `${userHome}/result/cache/肺1/肺1_1mm`。
+没有该样例时改用已授权的序列，同时更换输出和缓存路径。工作区级配置独立填写。
+
+| 参数 | 运行前填写 |
+| --- | --- |
+| `-i` | 可读取的单个 DICOM 序列目录。按实际序列核对部位、侧别和层厚。 |
+| `-o` | 本次任务独占的输出目录。要保留上次结果或并行调试时请换目录，预检通过后会清理旧业务结果。 |
+| `-c` | 可选的持久缓存目录，放在输出目录外。不同序列必须换目录。留空或省略时，中间文件随本次输出管理。 |
+
+按 F5 前核对 `-i` 和 `-o`。调试器不自动生成路径。缺少输出目录时程序会退出，不写日志或报告。
+请勿提交个人路径和病例信息。批量测试另按[批量运行指南](batch.md#输入清单与参数)指定目录。
 
 受管工作站的普通开发者可在个人工作副本中运行 `./dev init`，在 VS Code 选择 `.venv/bin/python`。
 如果已有的 `.venv` 是共享环境的符号链接，初始化会停止。请先核对链接，保留共享目标，只移走个人副本中的链接后再初始化。
@@ -91,7 +100,7 @@ python -m pip install -r requirements.txt
 
 - 修改部位配置后，用项目 Python 执行 `python -m json.tool src/config/slice_part_config.json` 和 `python -c "from src.config import load_slice_part_config; load_slice_part_config()"`，分别检查 JSON 语法和业务规则。相关回归可运行 `bash scripts/test.sh tests/test_config_loader.py tests/test_segmentation_model_matching.py`。
 - 修改业务行为时补齐对应回归。Linux/macOS 用 `bash scripts/test.sh`，Windows 用 `.\scripts\test.ps1`，均可追加 pytest 文件或用例参数。检查文档与实现的一致性可运行 `bash scripts/test.sh tests/test_documentation_consistency.py`。
-- 核对批量病例参数时先用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。预演要求脚本清单中的输入目录存在；缺目录会跳过对应命令，并以 1 退出。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
+- 核对批量病例参数时先设置 `APF_DICOM_ROOT` 和 `APF_RESULT_ROOT`，再用 `bash scripts/batch_test_plan.sh --dry-run` 打印命令。缺少清单中的输入目录时跳过对应命令，并以 1 退出。批量入口从脚本内的 `SLICE_TYPE_CONFIGS` 取值，VS Code 启动配置只作用于相应的调试入口。
 - 验证重建优化时，基线和修改版使用相同的原图、分割结果和请求，分别写入独立目录。用 `python -m scripts.compare_results 基准结果目录 待比较结果目录` 比较交付报告，再核对 DICOM 数量、解码像素、位置、方向、间距和层厚。测阶段耗时时关闭 profiler，并保持缓存状态一致。
 - 验证外部推理环境时，使用新输出和空缓存，确认本次确实执行了分割。验证方案 6 的 GPU 输入重采样时，在配置的外部解释器中运行指南的 CuPy 三次插值检查，再从本次 nnUNet 日志核对实际后端。`identity` 表示本例无需改变尺寸。
 - 复现完整 [CI 检查](../../.github/workflows/ci.yml)时，在已激活的项目环境中依次运行以下命令。修改批量脚本时另运行 `bash -n scripts/batch_test_plan.sh`。

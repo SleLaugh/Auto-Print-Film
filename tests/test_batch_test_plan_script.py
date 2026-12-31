@@ -62,11 +62,29 @@ class BatchTestPlanScriptTest(unittest.TestCase):
                 ["bash", str(SCRIPT), "--dry-run"],
                 cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
                 env={**os.environ, "LC_ALL": "C", "APF_DICOM_ROOT": directory,
-                     "APF_RESULT_ROOT": str(result_root)},
+                     "APF_RESULT_ROOT": str(result_root), "APF_CACHE_ROOT": str(Path(directory) / "cache")},
             )
             assert not result_root.exists()
             assert str(result_root / "dry-run") in result.stdout
+            assert not (Path(directory) / "cache").exists()
+            for line in result.stdout.splitlines():
+                if line.startswith("命令:"):
+                    command = shlex.split(line.removeprefix("命令:"))
+                    name = Path(command[command.index("-i") + 1]).name
+                    assert command[command.index("-c") + 1] == str(Path(directory) / "cache" / name)
             return result
+
+    def test_batch_rejects_unset_roots_without_creating_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for missing in ("APF_DICOM_ROOT", "APF_RESULT_ROOT"):
+                env = {**os.environ, "HOME": directory, "APF_DICOM_ROOT": directory,
+                       "APF_RESULT_ROOT": str(Path(directory) / "out")}
+                env.pop(missing)
+                result = subprocess.run(["bash", str(SCRIPT), "--stop-on-failure"], env=env,
+                                        capture_output=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(missing, result.stderr)
+                self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_batch_runs_use_separate_personal_output_directories(self):
         """用空病例和替身 main.py 验证实际启动路径，不调用影像流水线。"""
@@ -80,11 +98,10 @@ class BatchTestPlanScriptTest(unittest.TestCase):
             python.parent.mkdir(parents=True)
             python.symlink_to(sys.executable)
             (project / "main.py").write_text("print('started')", encoding="utf-8")
-            inputs = home / "data/AutoPrintFilm/batch"
+            inputs = home / "batch inputs"
             (inputs / "颈1_1mm").mkdir(parents=True)
-            env = {**os.environ, "HOME": directory}
-            env.pop("APF_DICOM_ROOT", None)
-            env.pop("APF_RESULT_ROOT", None)
+            env = {**os.environ, "HOME": directory, "APF_DICOM_ROOT": str(inputs),
+                   "APF_RESULT_ROOT": str(home / "results"), "APF_CACHE_ROOT": ""}
             for _ in range(2):
                 run = subprocess.run(
                     ["bash", str(script), "--stop-on-failure"],
@@ -93,7 +110,8 @@ class BatchTestPlanScriptTest(unittest.TestCase):
                 # 只建首例，第二例缺少输入时停止。
                 self.assertEqual(run.returncode, 1)
                 self.assertIn("颈2_1mm|颈椎|missing input", run.stderr)
-            outputs = list((home / "result/AutoPrintFilm/batch").iterdir())
+                self.assertNotIn(" -c ", run.stdout)
+            outputs = list((home / "results").iterdir())
             self.assertEqual(len(outputs), 2)
             for output in outputs:
                 log = output / "颈椎_颈1_1mm/log/BatchLog.txt"

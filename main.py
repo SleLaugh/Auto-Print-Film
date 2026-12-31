@@ -38,6 +38,7 @@ if __name__ == "__main__":
 # ===== 导入（在 sys.path 操作之后）=====
 from src.core import Pipeline
 from src.core.delivery_report import write_failure_report
+from src.core.errors import RequestValidationError
 from src.config import load_app_config
 from src.config.loader import load_original_config
 from src.diagnostics import start_task_diagnostics
@@ -161,6 +162,13 @@ def parse_arguments():
     # 比如运行：python script.py -i /path/to/dicom -o /path/to/output --slice_part 颈椎
     # 就会把参数解析成对象返回
     args = parser.parse_args()
+    # 空的调试占位值不能作为当前目录使用，尤其不能在这里写入或清理输出。
+    missing = [label for value, label in ((args.input, "输入目录（-i）"), (args.output, "输出目录（-o）"))
+               if not value.strip()]
+    if missing:
+        parser.error("请填写" + "和".join(missing))
+    if args.cache_dir is not None and not args.cache_dir.strip():
+        args.cache_dir = None
     if not _original_only_argument(args.plane_configs):
         if args.slice_part not in slice_part_choices or args.study_type not in [e.value for e in StudyTypeEnum]:
             parser.error(f"不支持的切割部位或检查类型: {args.slice_part}, {args.study_type}")
@@ -220,6 +228,8 @@ def main(*, startup_error=None):
 
     started_at = time.monotonic()
     output_dir = _cli_value(sys.argv[1:], "-o", "--output")
+    if output_dir is not None and not output_dir.strip():
+        output_dir = None
     slice_part = _cli_value(sys.argv[1:], "--slice_part") or "腰椎"
     study_type = _cli_value(sys.argv[1:], "--study_type") or StudyTypeEnum.CT.value
     scan_thickness = _cli_value(sys.argv[1:], "--scan_thickness")
@@ -360,7 +370,10 @@ def main(*, startup_error=None):
                 study_type=study_type,
                 scan_thickness=scan_thickness,
             )
-        ErrorLog("程序执行异常", e)
+        if isinstance(e, RequestValidationError):
+            ErrorLog(str(e))
+        else:
+            ErrorLog("程序执行异常", e)
         return 1
     finally:
         try:
@@ -385,7 +398,11 @@ def _cli_value(arguments, *names):
 
     for index, argument in enumerate(arguments):
         if argument in names and index + 1 < len(arguments):
-            return arguments[index + 1]
+            value = arguments[index + 1]
+            # 解析失败前也要避免把紧跟空缺 -o 的下一个选项当作报告目录。
+            if argument in ("-o", "--output") and value.startswith("-"):
+                return None
+            return value
         for name in names:
             prefix = f"{name}="
             if argument.startswith(prefix):

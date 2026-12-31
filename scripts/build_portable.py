@@ -290,10 +290,10 @@ def _validate_existing_output(output):
     if not output.exists() and not output.is_symlink():
         return
     if output.is_symlink() or not output.is_dir():
-        raise ValueError("dist/AutoPrintFilm 不是可替换的构建目录")
+        raise ValueError(f"{output} 不是可替换的构建目录")
     marker = output / "PORTABLE.json"
     if marker.is_symlink() or not marker.is_file() or _json(marker).get("build_tool") != BUILD_TOOL:
-        raise ValueError("dist/AutoPrintFilm 不是本工具生成的目录，不会覆盖")
+        raise ValueError(f"{output} 不是本工具生成的目录，不会覆盖")
 
 
 def copy_configs(source, application, previous=None):
@@ -470,7 +470,7 @@ def build_portable(source=PROJECT_ROOT, *, refresh=False, reset_config=True):
     _validate_existing_output(output)
     with build_lock(cache):
         runtime = ensure_runtime(source, settings, cache, refresh=refresh)
-        temporary = Path(tempfile.mkdtemp(prefix=".autoprintfilm-build-", dir=dist))
+        temporary = Path(tempfile.mkdtemp(prefix=".portable-build-", dir=dist))
         try:
             _log("构建直接运行的应用程序与外置配置…")
             # Deliberately use a different path for validation before the final

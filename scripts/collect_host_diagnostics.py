@@ -51,7 +51,7 @@ def debug_logging_enabled(path: Path) -> bool:
         return False
 
 
-def process_kind(comm: str, command: bytes, *, cwd: str | None = None) -> str | None:
+def process_kind(comm: str, command: bytes) -> str | None:
     """Classify entry points, not repository names found in arbitrary arguments."""
     argv = [arg.decode(errors="replace") for arg in command.split(b"\0") if arg]
     executable = Path(argv[0]).name.lower() if argv else comm.lower()
@@ -97,13 +97,10 @@ def process_kind(comm: str, command: bytes, *, cwd: str | None = None) -> str | 
     name = Path(entry).name.lower()
     if name.startswith("nnunetv2_predict") or name in {"nnunet_export.py", "nnunet_gpu_export.py"}:
         return "nnunet"
-    project_main = name == "main.py" and (
-        Path(entry).parent.name.lower() == "autoprintfilm"
-        or not Path(entry).is_absolute() and cwd is not None
-        and Path(cwd).name.lower() == "autoprintfilm"
-    )
+    # 源码可能位于任意个人分支。用切图必填参数区分其他项目的 main.py。
+    options = {arg.split("=", 1)[0] for arg in arguments}
+    project_main = name == "main.py" and "--scan_thickness" in options
     if name in {"autoprintfilm", "autoprintfilm.exe", "frozen_entry.py"} or project_main:
-        options = {arg.split("=", 1)[0] for arg in arguments}
         if options & {"-i", "--input"} and options & {"-o", "--output"} and not (
             options & {"-h", "--help", "--_build-check"}
         ):
@@ -250,14 +247,7 @@ class HostSampler:
                             command = command_file.read(4096)
                     except OSError:
                         command = b""
-                    cwd = None
-                    if any(Path(arg.decode(errors="replace")).name == "main.py"
-                           for arg in command.split(b"\0")):
-                        try:
-                            cwd = str((directory / "cwd").readlink())
-                        except OSError:
-                            pass
-                    kind = process_kind(comm, command, cwd=cwd)
+                    kind = process_kind(comm, command)
                     if kind is None:
                         continue
                     cpu_ticks = int(fields[11]) + int(fields[12])

@@ -3,8 +3,9 @@ set -u
 
 cd "$(dirname "$0")/.." || exit 1
 
-DICOM_ROOT="${APF_DICOM_ROOT:-$HOME/data/AutoPrintFilm/batch}"
-RESULT_ROOT="${APF_RESULT_ROOT:-$HOME/result/AutoPrintFilm/batch}"
+DICOM_ROOT="${APF_DICOM_ROOT:-}"
+RESULT_ROOT="${APF_RESULT_ROOT:-}"
+CACHE_ROOT="${APF_CACHE_ROOT:-}"
 PYTHON_BIN=".venv/bin/python"
 # 格式: "切割部位|状位|切割方式|层厚(mm)|层间距(mm)[|FillPercent[|SliceImageCount]]"
 # 同一部位和状位可以配置多条，批量请求会按此处顺序全部保留。
@@ -49,6 +50,7 @@ JOBS=1
 
 usage() {
     printf 'Usage: %s [--dry-run] [--stop-on-failure] [--jobs N]\n' "$0"
+    printf '请设置 APF_DICOM_ROOT（输入）和 APF_RESULT_ROOT（结果）。需要持久缓存时设置 APF_CACHE_ROOT。\n'
 }
 
 is_positive_integer() {
@@ -217,6 +219,12 @@ wait_for_all() {
     done
 }
 
+# 未配置根目录时不能拼出以 / 开头的任务路径。
+if [[ ! "$DICOM_ROOT" =~ [^[:space:]] || ! "$RESULT_ROOT" =~ [^[:space:]] ]]; then
+    printf '请设置 APF_DICOM_ROOT（输入）和 APF_RESULT_ROOT（结果）。\n' >&2
+    exit 2
+fi
+
 # 主程序会清理旧输出。每批独占一个目录，预演只显示示意路径。
 if [[ "$DRY_RUN" -eq 1 ]]; then
     run_dir="$RESULT_ROOT/dry-run"
@@ -258,6 +266,9 @@ for index in "${!CASES[@]}"; do
         "--scan_thickness" "$scan_thickness"
         "--plane_configs" "$plane_configs"
     )
+    if [[ "$CACHE_ROOT" =~ [^[:space:]] ]]; then
+        cmd+=("-c" "$CACHE_ROOT/$dicom_name")
+    fi
 
     printf '命令:'
     # 只为命令回显指定 UTF-8，避免 C 环境将中文路径转义为八进制。

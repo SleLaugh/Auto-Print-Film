@@ -191,16 +191,16 @@ class HostDiagnosticsTests(unittest.TestCase):
 
     def test_process_entry_points_do_not_treat_repo_paths_tests_or_collectors_as_tasks(self):
         cases = [
-            (b"/repo/AutoPrintFilm/.venv/bin/python\0-m\0pytest\0", None),
-            (b"python\0/repo/AutoPrintFilm/scripts/collect_host_diagnostics.py\0", None),
-            (b"python\0/repo/AutoPrintFilm/scripts/capture_kernel_evidence.py\0", None),
-            (b"python\0/repo/AutoPrintFilm/tests/test_main.py\0", None),
-            (b"python\0-c\0print('/repo/AutoPrintFilm')\0", "python"),
-            (b"python\0/repo/AutoPrintFilm/.venv/bin/nnUNetv2_predict\0", "nnunet"),
-            (b"python\0/repo/AutoPrintFilm/src/inference/nnunet_export.py\0", "nnunet"),
+            (b"/repo/branches/dev/.venv/bin/python\0-m\0pytest\0", None),
+            (b"python\0/repo/branches/dev/scripts/collect_host_diagnostics.py\0", None),
+            (b"python\0/repo/branches/dev/scripts/capture_kernel_evidence.py\0", None),
+            (b"python\0/repo/branches/dev/tests/test_main.py\0", None),
+            (b"python\0-c\0print('/repo/branches/dev')\0", "python"),
+            (b"python\0/repo/branches/dev/.venv/bin/nnUNetv2_predict\0", "nnunet"),
+            (b"python\0/repo/branches/dev/src/inference/nnunet_export.py\0", "nnunet"),
             (b"python\0-c\0from nnunetv2.inference.predict_from_raw_data import "
              b"predict_entry_point; predict_entry_point()\0", "nnunet"),
-            (b"python\0/repo/AutoPrintFilm/main.py\0-i\0/input\0-o\0/output\0", "autoprintfilm"),
+            (b"python\0/repo/branches/dev/main.py\0-i\0/input\0-o\0/output\0--scan_thickness=1.0\0", "autoprintfilm"),
             (b"python\0/other/main.py\0-i\0/input\0-o\0/output\0", "python"),
             (b"/opt/AutoPrintFilm\0--help\0", "auxiliary"),
             (b"/opt/AutoPrintFilm\0--multiprocessing-fork\0", "python"),
@@ -209,8 +209,7 @@ class HostDiagnosticsTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(monitor.process_kind("python3", command), expected)
         self.assertEqual(monitor.process_kind(
-            "python3", b"python\0main.py\0-i\0/input\0-o\0/output\0",
-            cwd="/repo/AutoPrintFilm",
+            "python3", b"python\0main.py\0--input=a\0--output=b\0--scan_thickness\0" b"1.0\0",
         ), "autoprintfilm")
 
     def test_packaged_parent_resources_are_kept_with_launcher_role(self):
@@ -218,7 +217,7 @@ class HostDiagnosticsTests(unittest.TestCase):
         self.process(10, comm="AutoPrintFilm", command=command)
         self.process(11, comm="AutoPrintFilm", command=command, ppid=10)
         self.process(12, comm="AutoPrintFilm", command=command, state="Z")
-        self.process(13, command=b"python\0-m\0pytest\0/repo/AutoPrintFilm\0")
+        self.process(13, command=b"python\0-m\0pytest\0/repo/branches/dev\0")
         self.process(14, command=b"python\0/opt/collect_host_diagnostics.py\0")
         self.process(99, comm="AutoPrintFilm", command=command)
         with mock.patch.object(monitor.os, "getpid", return_value=99):

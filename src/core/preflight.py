@@ -51,14 +51,8 @@ class PreflightValidator:
             registry = self.registry or CapabilityRegistry.current(config.slice_part_config or None)
             model_request = request.model_request() if getattr(request, "has_original", False) else request
             registry.validate(model_request)
-        input_path = Path(request.dicom_dir).expanduser().resolve()
+        input_path = self._input_directory(request.dicom_dir)
         output_path = Path(request.output_dir).expanduser().resolve()
-        if not input_path.exists() or not input_path.is_dir():
-            raise RequestValidationError(
-                f"输入目录不存在或不是目录: {input_path}"
-            )
-        if not os.access(input_path, os.R_OK):
-            raise RequestValidationError(f"输入目录不可读取: {input_path}")
         if input_path == output_path or input_path.is_relative_to(output_path):
             raise RequestValidationError("输入目录不能等于或位于输出目录内")
         if output_path.is_relative_to(input_path):
@@ -89,6 +83,25 @@ class PreflightValidator:
 
         if self.check_model_directories:
             self._validate_model_directories(config)
+
+    @staticmethod
+    def _input_directory(value: str | Path) -> Path:
+        """错误中保留用户填写的入口，目录包含关系仍按真实路径判断。"""
+        path = Path(value).expanduser()
+        try:
+            resolved = path.resolve(strict=True)
+            if not resolved.is_dir():
+                raise RequestValidationError(f"输入路径不是目录：{path}")
+            if not os.access(resolved, os.R_OK | os.X_OK):
+                raise RequestValidationError(f"没有权限读取输入目录：{path}")
+            return resolved
+        except FileNotFoundError as exc:
+            message = "输入目录的软链接已失效" if path.is_symlink() else "输入目录不存在"
+            raise RequestValidationError(f"{message}：{path}") from exc
+        except NotADirectoryError as exc:
+            raise RequestValidationError(f"输入路径不是目录：{path}") from exc
+        except PermissionError as exc:
+            raise RequestValidationError(f"没有权限读取输入目录：{path}") from exc
 
     @staticmethod
     def _validate_model_directories(config: AppConfig) -> None:

@@ -1,0 +1,4 @@
+interface:
+  display_name: "代码审阅"
+  short_description: "审阅当前改动对旧行为的影响，直接完善代码与文档，列出待判断差异"
+  default_prompt: "用 $review-current-changes 审阅当前改动，补齐文档，并列出影响旧行为的差异。"

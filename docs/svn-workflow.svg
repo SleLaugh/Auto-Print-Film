@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="332" viewBox="0 0 1120 332" role="img" aria-labelledby="title desc">
+  <title id="title">切图服务的四份代码</title>
+  <desc id="desc">日常只在 sle 开发和提交。选定修订送到 test，测试和成片验收通过后定版到 trunk，再发布到 Git release。同步主干从 trunk 回到个人分支。可从定版修订创建只读存档。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; text-anchor: middle; fill: #17324b; font-size: 21px; }
+      .repo { font-family: "DejaVu Sans Mono", monospace; font-size: 30px; font-weight: bold; }
+      .label { font-size: 19px; font-weight: 600; }
+      .note { font-size: 18px; fill: #455c70; }
+      .path { fill: none; stroke: #365470; stroke-width: 2.8; stroke-linejoin: round; stroke-linecap: round; }
+      .return { stroke: #146951; }
+      .back { fill: #146951; font-weight: 600; }
+    </style>
+    <path id="folder" d="M0 11 Q0 0 11 0 H66 L84 16 H173 Q184 16 184 27 V136 Q184 147 173 147 H11 Q0 147 0 136Z" stroke-width="2"/>
+    <path id="advance" class="path" d="M0 0H98 M88 -8L98 0 88 8"/>
+  </defs>
+  <rect width="1120" height="332" rx="15" fill="#f9fbfd"/>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g transform="translate(24 53)">
+      <use xlink:href="#folder" fill="#e2efff" stroke="#638fca"/>
+      <text class="repo" x="92" y="57">sle</text>
+      <text x="92" y="94">我在这里改</text>
+      <text class="note" x="92" y="125">提交代码</text>
+    </g>
+    <g transform="translate(320 53)">
+      <use xlink:href="#folder" fill="#fff1d8" stroke="#cb9239"/>
+      <text class="repo" x="92" y="57">test</text>
+      <text x="92" y="94">共同验收</text>
+      <text class="note" x="92" y="125">跑测试、看成片</text>
+    </g>
+    <g transform="translate(616 53)">
+      <use xlink:href="#folder" fill="#ddf3eb" stroke="#539780"/>
+      <text class="repo" x="92" y="57">trunk</text>
+      <text x="92" y="94">稳定主干</text>
+      <text class="note" x="92" y="125">保留验收版本</text>
+    </g>
+    <g transform="translate(912 53)">
+      <use xlink:href="#folder" fill="#eeeafd" stroke="#9380c7"/>
+      <text class="repo" x="92" y="57">release</text>
+      <text x="92" y="94">发布到 Git</text>
+      <text class="note" x="92" y="125">推送 main</text>
+    </g>
+    <path d="M24 30H372 M452 30H800 M912 30H975 M1033 30H1096" stroke="#b8c8d6" stroke-width="2"/>
+    <text class="label" x="412" y="37">SVN</text>
+    <text class="label" x="1004" y="37">Git</text>
+    <use xlink:href="#advance" x="215" y="134"/>
+    <use xlink:href="#advance" x="511" y="134"/>
+    <use xlink:href="#advance" x="807" y="134"/>
+    <text class="label" x="264" y="116">送测</text>
+    <text class="note" x="264" y="165">选修订</text>
+    <text class="label" x="560" y="116">验收通过</text>
+    <text class="note" x="560" y="165">定版</text>
+    <text class="label" x="856" y="116">正式发布</text>
+    <text class="note" x="856" y="165">按差异同步</text>
+    <path class="path return" stroke-dasharray="8 6" d="M675 211V242Q675 253 664 253H127Q116 253 116 242V211"/>
+    <path class="path return" d="M108 221L116 211 124 221"/>
+    <text x="397" y="290" class="back">同步主干 · 每个人把稳定改动合回自己的分支</text>
+    <path class="path" d="M741 211V242Q741 253 752 253H795 M785 245L795 253 785 261"/>
+    <path d="M805 253L829 229H1083Q1094 229 1094 240V266Q1094 277 1083 277H829Z" fill="#fff" stroke="#718699" stroke-width="2"/>
+    <circle cx="834" cy="253" r="4" fill="#718699"/>
+    <text x="961" y="260" class="label">可选存档 · tags/v1.0.0</text>
+  </g>
+</svg>

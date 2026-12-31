@@ -1,0 +1,4 @@
+interface:
+  display_name: "正式发布"
+  short_description: "把测试和成片验收通过的版本定版到 SVN 主干，再发布到 Git 主分支"
+  default_prompt: "使用 $publish-release 正式发布本轮验收通过的切图服务版本，核对 SVN 定版修订并提交、推送到 Git main。"

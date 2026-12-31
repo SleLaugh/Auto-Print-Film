@@ -1,5 +1,7 @@
 # 整组比例与部位居中的 FillPercent 取景设计
 
+[概念与协议](#概念与协议) · [肺与髋原画框](#肺髋所选部位与原画框配置) · [中心和分组](#分组和中心) · [椎间隙面内扩展](#椎间隙前后左右面内扩展) · [上下裁边](#平面成片上下无源支持行裁剪) · [VRT 整圈](#vrt-整圈显示百分比2026-12-09) · [诊断](#执行顺序与诊断) · [验收](#代码与验收)
+
 2026-11-03 更新：椎间隙的既有 `face_extension_mm` 前后左右四项作用于最终成片面内视野，
 按患者方向投影到斜切轴，先确定原共同倍率再扩画布；上下两项继续按既有规则扩展层组。
 四项全 0 和旧计划缺字段时保持原行为，默认配置数值不变。
@@ -38,7 +40,9 @@ MPR、CPR 和椎间隙的状位配置可传 `FillPercent`，有限数字范围 [
 六条默认规则：肺部和髋骨的横、冠、矢状位普通MPR均配置：
 
 ```json
-"framing_policy": { "basis": "selected_region", "margin_mm": 5.0, "canvas": "original" }
+{
+  "framing_policy": { "basis": "selected_region", "margin_mm": 5.0, "canvas": "original" }
+}
 ```
 
 必需字段为basis=selected_region和margin_mm；每侧余量必须非负有限数字，
@@ -63,7 +67,7 @@ MPR、CPR 和椎间隙的状位配置可传 `FillPercent`，有限数字范围 [
 末端小标签、肺底少量残留以及空目标层继续用C和共同倍率，不跳位、不单独拉满。
 髋横/矢状位也不再逐层追随目标bbox；这使连续层的部位位置保持连贯。
 100完整容纳所选标签及余量，不等于所有人体或完整骨盆结构保护。
-模型294没有独立sacrum/coccyx，左右髋骨包络不保证保护框外骶尾结构。
+[当前髋骨路由](../../architecture/2026-12-23-四肢统一分割与部位筛选设计.md#python-选模验证)只用左右髋骨确定包络，不保证保护框外骶尾结构。
 
 ### 原画框与双轴同心扩展
 
@@ -127,7 +131,7 @@ extent_mm = (output_size_xy-1)*output_spacing_mm
 
 2026-12-11 肱骨、股骨、尺桡骨、胫腓骨各取一组右侧 CT，固定原图与分割，比较单独横切、单独 VRT、混合请求和追加冠状位及矢状位 VRT 的请求。各自对应的横切、横状旋转正式片、定位图和预览的解码像素及几何一致。四组另用 CPU 复算 48 个 VRT 视角，与 GPU 相比仅一张小臂图的一个像素相差一级灰度。
 
-同一组分别传 0、50、80、100。MPR 各层法向位置与片数不变，正值按选定目标调整面内中心及像素间距，不能要求其面内中心与默认视野相同。VRT 旋转中心不变，两种定位图各自保持原有像素和几何。全批 81 组冠状定位面的前后深度均通过所选骨干原点。详情见[四部位真实病例复核](../../architecture/2026-12-08-四肢横状位与VRT设计.md#四部位真实病例复核2026-12-11)。
+同一组分别传 0、50、80、100。MPR 各层法向位置与片数不变，正值按选定目标调整面内中心及像素间距，不能要求其面内中心与默认视野相同。VRT 旋转中心不变，两种定位图各自保持原有像素和几何。全批 81 组冠状定位面的前后深度均通过所选骨干原点。详情见[四部位真实病例复核](../../archive/reviews/2026-12-11-四肢专项模型一期病例记录.md#四部位真实病例复核2026-12-11)。
 
 [四档成片总览](/data/Project_Data/result/四肢长骨复跑-20261211-EDiIgt/核验/放大实测-gHwjl5/成片总览)使用同一病例、同一分割和相同切层对照。四例从 80 到 100 的横切线性倍率均增加 25%。将选骨体素外缘投回 100 档的 459 张横切，未见选骨出框。右小臂第 43 层左右各余 1.88 mm，[第 58 层](/data/Project_Data/result/四肢长骨复跑-20261211-EDiIgt/核验/放大实测-gHwjl5/成片总览/小臂第58层取景.png)仅余约 0.10 mm。此结论限于本次选骨标签，不能证明分割以外的结构均完整。四例 VRT 的 100 档实际占比为 96.27%～97.75%，视野与默认档相同。详见[实测数据](/data/Project_Data/result/四肢长骨复跑-20261211-EDiIgt/核验/放大实测-gHwjl5/实测数据.json)和[逐层边缘核对](/data/Project_Data/result/四肢长骨复跑-20261211-EDiIgt/核验/放大实测-gHwjl5/边缘核对.json)。
 
@@ -208,10 +212,12 @@ PixelSpacing 下逐侧计算 `ceil(余量 mm / spacing)` 并扩展画布。数�
 例如左右各增加 `10 mm`、前后各增加 `5 mm`，可在对应部位的椎间隙规则中配置：
 
 ```json
-"face_extension_mm": {
-  "top_mm": 0.0, "bottom_mm": 0.0,
-  "front_mm": 5.0, "back_mm": 5.0,
-  "left_mm": 10.0, "right_mm": 10.0
+{
+  "face_extension_mm": {
+    "top_mm": 0.0, "bottom_mm": 0.0,
+    "front_mm": 5.0, "back_mm": 5.0,
+    "left_mm": 10.0, "right_mm": 10.0
+  }
 }
 ```
 
@@ -301,7 +307,7 @@ HU线性插值/厚层平均与标签最近邻/厚层并集不得混用；新矢�
 
 | 字段 | 含义 |
 | --- | --- |
-| `selected_region.basis`、`margin_mm`、`centering`、`canvas` | 实际配置值；默认肺/髋为selected_region、5mm、group、original |
+| `selected_region.basis`、`selected_region.margin_mm`、`selected_region.centering`、`selected_region.canvas` | 实际配置值；默认肺/髋为selected_region、5mm、group、original |
 | `selected_region.lower_in_plane_mm`、`upper_in_plane_mm` | 未加余量的原标签整组边界，行、列方向 |
 | `center_source` | 默认肺/髋始终`group_selected_region`，包含小标签和空目标层 |
 | `framing_target_size_mm` | 原标签整组包络尺寸加两侧余量 |

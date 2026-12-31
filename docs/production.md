@@ -1,11 +1,12 @@
 # AutoPrintFilm 发布部署手册
 
-肺部、髋骨三状位普通 MPR 默认按所选标签取景，每侧余量 `5 mm`。
-肺部、髋骨全部普通MPR状位统一使用原标签整组包络中心，整组固定中心、倍率与矩阵。
-保留第六阶段原CT投影画框及物理宽高比，100容纳所选标签+余量；70、50同心向四周扩展视野。
-0/null/省略、其他既有部位、CPR、椎间隙与定位图保留原规则。详见[整组取景设计](superpowers/modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md)。
-新增上腹部、下腹部、全腹部使用模型 701、双髋回正及所选头脚范围内的体表覆盖，采用 `canvas=target`
-的整组取景；范围定义和使用限制见[腹部接入设计](superpowers/architecture/2026-11-18-上下腹部接入设计.md)。
+**首次部署**　[构建](#1-构建可执行程序) → [核对产物](#2-发布产物) → [解压](#3-解压到生产目录) → [更新 Worker](#4-更新-worker-并保存服务配置) → [外置配置](#5-修改外置配置) → [缓存与构建验证](#6-缓存与构建验证)
+
+**升级已有服务**　[协议升级](#任务协议升级) · [多检查部位升级顺序](#多检查部位升级顺序) · [配置迁移](#迁移部位和区域配置) · [回正与取景](#回正与取景的升级影响) · [保留配置](#重新构建时保留配置)
+
+**推理排错**　[运行环境](#推理入口和运行环境) · [模型目录](#模型参数和目录结构) · [设备映射](#当前模型和重采样设备) · [VRT](#骨骼灰度-vrt-的-gpu-环境) · [方案 6 实测](#scheme6-validation) · [时限](#推理超时和重试) · [资源日志](#并发线程和资源日志)
+
+源码工作副本另有 Ubuntu 24.04 现场示例，分别说明 [nnUNet、CUDA 与 CuPy 安装](01_nnUNet_推理环境部署指南.docx)和 [Worker 部署与现场验收](02_AutoPrintFilm_便携式发布包部署指南.docx)。实际路径和模型按目标机及发布版本核对。便携包内直接使用本页步骤，源码设计与 Word 附件不随包分发。
 
 ## 1. 构建可执行程序
 
@@ -35,11 +36,15 @@ nnUNet、PyTorch、CUDA 和模型继续使用现有外部环境，不打入应�
 ### 受管工作站的安装权限
 
 工作站用 `/data/.apf-software-admin` 的文件所有者标识软件管理员。只有该用户可运行
-`bash scripts/install_linux.sh`、`./dev install-command`，或在首次构建、依赖变化和
+`./dev init`、`bash scripts/install_linux.sh`、`./dev install-command`，或在首次构建、依赖变化和
 `--refresh-runtime` 时安装构建依赖。没有该标记的机器沿用原安装流程。
 
 其他开发者使用已配置的 `.venv`。构建缓存匹配且校验通过时可直接构建。
 需要安装或刷新依赖时，请联系管理员配置环境。此检查只覆盖上述项目入口。
+
+开发机可按[新机器一键初始化](../README.md#新机器一键初始化)准备工作副本。
+`./dev init` 只在项目的 `.venv` 安装锁定包，与 `./dev build` 的构建缓存、发布版本约束和外部推理环境互相独立。
+使用便携发布包的生产机器无需运行初始化命令。
 
 ## 2. 发布产物
 
@@ -133,6 +138,14 @@ Worker 从 `DicomSliceConfig.DicomSlice` 读取切割规则和并发配置，按
 ### 任务协议升级
 
 服务端、PC 客户端和 AutoPrintFilm 程序必须同步更新。任务只传递 `SlicePart`、`StudyType`、`ScanThickness`、切片方案和窗位配置，Worker 不再添加入口分流参数。已有医院库执行数据库项目中的 `20261225_01 FilmSliceRecord 清理已废弃列.sql`，随后更新服务端、PC 客户端和 Python 程序。新建医院库过程已同步移除该列。
+
+### 序列模板查询索引
+
+数据库项目（SVN `r25307`）的 `H0001` 表定义已包含两个复合非聚集索引。服务端从 SVN `r25308` 开始按当前序列的成片结果筛选模板。现有部署使用 `ElincloudScript/Sql Server/2026/12月/` 下的脚本，先确认医院库已完成切割表更名和 `HospitalID` 升级。
+
+1. 每个已有医院业务库执行 `20261231_01 FilmSliceRecord 增加序列查询索引.sql` 和 `20261231_02 FilmSliceResult 增加任务查询索引.sql`。同一医院库只需执行一遍。脚本按表和索引名检查，重复执行会跳过已有索引。大表建议在低峰时建索引，减少对写入的影响。
+2. 在 `ElinCloudBasic` 执行 `20261231_03 Proc_CreateHospitalDB 更新.sql`，让该实例今后新建的医院库自动包含两个索引。更新建库过程不会改动已有医院库。
+3. 在目标医院业务库运行只读脚本 `ElincloudScript/验证/20261231_01 序列模板查询索引验证.sql`，核对两个索引的键列、顺序和启用状态。
 
 ### 多检查部位升级顺序
 
@@ -230,6 +243,8 @@ Worker 每轮调度结束后等待 10 秒。后续任务在调度发现缓存就
 - `window_presets.json`：窗宽窗位。
 - `logger_config.json`：日志与调试设置。
 
+### 迁移部位和区域配置
+
 2026-11-18 的配置迁移将回正输入放在 `localization.pose`，普通 MPR 的具名
 `whole_range` 改为 `target_labels` 与 `bounds.upper/lower`，CPR 使用独立 `spine_range`。
 `schema_version` 仍为 `1`，旧 `whole_range.start_label/end_label` 会被拒绝；须以新包
@@ -241,6 +256,10 @@ Worker 每轮调度结束后等待 10 秒。后续任务在调度发现缓存就
 `body` 仅在已求解上下界内使用 CT 体表确定左右、前后范围；识别不足的源层回退原视野并告警。
 上腹部、下腹部、全腹部配置采用 `body`，其余旧部位省略该字段。应一并更新程序及外置配置，
 不能只把新 JSON 放入不识别该字段的旧包。
+
+### 回正与取景的升级影响
+
+肺、髋和腹部的取景边界分别见[整组取景设计](superpowers/modules/reconstruction/2026-10-08-整组居中与FillPercent取景设计.md)和[腹部接入设计](superpowers/architecture/2026-11-18-上下腹部接入设计.md)。腹部使用模型 701、双髋回正和 `canvas=target`，覆盖所选头脚范围内的体表。
 
 三维回正涉及应用代码和 SciPy 本地计算依赖。源码环境执行
 `python -m pip install -r requirements.txt`；已有发布程序须重新 `dev build` 并更新完整包。
@@ -294,6 +313,8 @@ S1 使用实际 `label_targets`，优先 `vertebrae_S1`、只提供 `sacrum` 时
 不变，坐标端点、诊断及 `L5_S1` 的主体配对和输出计划均使用实际标签名。
 详细方法见[统一姿态说明](superpowers/modules/reconstruction/2026-10-16-统一解剖姿态与三状位回正设计.md)。
 
+### 推理入口和运行环境
+
 推理部署配置 `nnUNet_results` 模型根目录、项目推理入口和外部 Python，不需要原始或预处理后的
 训练数据。旧配置中的 `nnUNet_raw`、`nnUNet_preprocessed` 可删除，应用不再读取或检查。
 当前仓库的 GPU 重采样入口与按模型选择设备的配置如下（部署时合并到原 JSON，保留其他字段）：
@@ -341,6 +362,8 @@ S1 使用实际 `label_targets`，优先 `vertebrae_S1`、只提供 `sacrum` 时
 此配置；仅修改旧包的 JSON 不会增加 GPU 能力。升级后修改路径配置在下一次任务
 启动生效，无需再次打包或修改 Worker。不需要把方案压缩包、基准脚本或测试报告放进发布目录。
 
+### 加速方案和 GPU 依赖
+
 `acceleration_scheme` 接受 `scheme2` 或 `scheme6`，模型设备仍由
 `export_resampling_device_by_model` 中的 `gpu` / `cpu` 选择。`scheme2` 保留项目原有的
 GPU 输出重采样；`scheme6` 在 GPU 模型上增加输入 cubic 重采样、跳过不用的临时掩膜
@@ -359,7 +382,7 @@ export CUDA_PATH=/usr/local/cuda-12.8
 CuPy 不打入主应用 Python，`dev build` 不负责安装它。没有修改已安装 nnUNet 的文件、
 `plans.json` 或模型权重；应用运行时通过自己的适配层选择处理函数。
 
-**骨骼灰度 VRT 的 GPU 环境**
+### 骨骼灰度 VRT 的 GPU 环境
 
 第七阶段使用 `nnUNet_python` 指向的外部解释器读取工作 CT，在可用的 NVIDIA GPU 上生成整组旋转图。该环境需要 SimpleITK、NumPy、匹配 CUDA 的 CuPy 和可加载的 NVRTC，支持通过 `GPU_INPUT_CUPY_PATH` 提供 CuPy。便携包在 `_internal/nnunet_adapter/` 内附带 `vrt_gpu_worker.py` 与 `vrt_bone.cu`。服务端继续选择「骨骼灰度」。成功日志列出实际显卡、张数和矩阵。第七阶段遇到 GPU 执行失败时记录原因并在 CPU 上重新渲染整组；定位图仍在 CPU 生成，多帧预览取自正式片。分割的 `acceleration_scheme` 和模型设备映射独立生效。
 
@@ -367,7 +390,7 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 
 <a id="scheme6-validation"></a>
 
-**方案 6 的验证范围与输出差异**
+### 方案 6 的验证范围与输出差异
 
 2026-11-12 在本机 Linux、RTX 5090、nnUNet 2.6.0、PyTorch
 `2.9.0.dev20250805+cu128`、CuPy 13.6.0 环境中，对模型 `292`（腰椎 12 组）、
@@ -387,8 +410,8 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 `acceleration_scheme` 改回 `scheme2`，同时为实际重新推理使用新的缓存和输出目录；
 普通本地分割缓存仍可能按模型 ID 命中，单改配置不会强制重跑。
 
-2026-12-24 基础配置将当前已启用部位使用的 18 个模型 ID 全部设为 `gpu`，并保留未被
-当前部位规则引用的 `315` 的 GPU 配置。用真实肋骨 295 病例做独立缓存回归，CPU 版本总耗时
+2026-12-24 的验证使用当时启用的 18 个模型 ID，均设为 `gpu`，并保留当时未引用的
+`315` 的 GPU 配置。用真实肋骨 295 病例做独立缓存回归，CPU 版本总耗时
 59.13 秒，GPU 版本总耗时 26.55 秒，GPU 输入重采样和 GPU 标签合并均成功，报告校验通过。
 同一病例的输出报告、DICOM 文件名和数量一致，分割掩膜差异为 111 个体素。GPU 方案的成片
 像素和几何浮点值不保证逐字节一致，其他新增 GPU 模型仍需按目标机器和真实病例单独复核。
@@ -396,6 +419,8 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 逐例结果及资源原始采样保存在本机
 `/home/peng/03_data/demo/Image/scheme6_compare_10000740_10000755/`，
 汇总为其中的 `comparison_report.txt` 和 `comparison_summary.json`；这些材料不随应用发布。
+
+### 切换官方预测入口
 
 如需使用原来的官方预测入口，仍可配置为：
 
@@ -413,6 +438,8 @@ VRT 子进程启动后，每写完一个视角就重置 60 秒的等待时限。
 使用该入口自带的解释器路径；两个字段均未配置时沿用 PATH 中的 `nnUNetv2_predict`。
 服务的 PATH 可能与开发终端不同，应按实际服务环境配置。自定义命令不会被任意替换，
 仅确认的官方入口或项目内置入口会使用项目适配层。
+
+### 模型参数和目录结构
 
 `nnuNet_config.json` 提供全局模型默认值：
 
@@ -445,6 +472,8 @@ nnUNet_results/Dataset<ID>_<名称>/nnUNetTrainer__<plans>__<configuration>/
 旧发布包需更新包含上述配置支持的程序，随后修改外置 JSON 即可在下次任务生效。
 配置示例与字段优先级见 [切割部位配置](../src/config/README.md#model_rules)。
 
+#### 腹部模型 701
+
 模型 701 的上腹部、下腹部、全腹部规则显式使用 `configuration=3d_fullres`、`fold=0`、
 `input_orientation=RAS`，当前全局
 `_plans=nnUNetPlans`，对应已部署目录：
@@ -467,6 +496,8 @@ nnUNet_results/Dataset701_AbdomenPelvis7/nnUNetTrainer__nnUNetPlans__3d_fullres/
 模型。分割缓存只有方向标记匹配才可复用；历史无标记或不匹配的 701 缓存需重新推理，
 升级时不能把旧结果当作已按 RAS 输入生成的分割，也不要为绕过校验手工补方向标记。
 程序与包含 `input_orientation` 的配置需一起更新，旧程序不支持这个字段。
+
+### 预测参数和环境变量
 
 `nnuNet_config.json` 还支持以下顶层推理速度及后台进程参数。当前仓库配置如下，
 接入 GPU 重采样保留已有的 `disable_tta=true`、`step_size=0.7`：
@@ -494,6 +525,8 @@ Python 显式配置支持顶层字段和 `nnunet` 嵌套段，优先于环境变
 单病例的预处理原本实际已限制为 1 个进程；本次默认主要将导出进程池从 3 减为 1，
 以减少主机内存和并发资源占用，不改变模型、TTA 或滑窗步长。
 
+### 当前模型和重采样设备
+
 `export_resampling_device_by_model` 是模型 ID 到重采样设备的映射，键为正整数模型 ID
 的字符串，值严格为 `cpu` 或 `gpu`；未列出的模型默认 CPU。当前配置为已启用部位使用的
 模型 `292`、`295`、`701`、`901`、`903`、`959` 请求 GPU。保留的旧模型设备映射不参与选模。
@@ -511,6 +544,8 @@ Python 显式配置支持顶层字段和 `nnunet` 嵌套段，优先于环境变
 | 903 | 肺部 | 0.1–5.0 | `gpu` |
 | 959 | 28 个分侧四肢部位、双侧髋骨 | 0.1–5.0 | `gpu` |
 
+#### 四肢和髋骨模型 959
+
 部署四肢与髋骨时，在 `nnUNet_results` 下安装完整的 `Dataset959_LimbUnified21CT`。默认推理子目录为 `nnUNetTrainer__nnUNetPlans__3d_fullres`，核对其中的 `dataset.json`、`plans.json` 和 `fold_0/checkpoint_final.pth`。959 保留原四肢的 19 个标签，另有 `hip_left=20` 和 `hip_right=21`。髋骨取双侧，其他四肢按请求选侧。腹部仍使用 701。
 
 升级时同步更新外置 `slice_part_config.json` 和 `nnuNet_config.json`。首次处理只有 902 或 958 缓存的序列会重新分割，后续同序列可共用 959 分割。默认推理超时 1800 秒，允许重试一次。重采样设备和网络推理设备分别配置。
@@ -522,6 +557,8 @@ Python 显式配置支持顶层字段和 `nnunet` 嵌套段，优先于环境变
 骶骨当前禁用。模型 `315` 虽保留 GPU 配置，但当前没有启用的部位规则使用它。GPU 配置表示请求设备，实际是否使用 GPU 需查看本次
 推理日志。方案包中的 Dataset291 基准不能直接作为这些模型或整个切割流程的性能结论；
 部署效果应以本机实际病例的分割、切片结果和耗时对比为准。
+
+#### 重采样后端与回退
 
 输出重采样保留已有 float32 插值与类型转换顺序。方案 2 将通道分数返回 CPU 再生成标签；
 方案 6 在 GPU 中逐类比较，分数相同时保留原顺序中先出现的类别，仅下载最终标签，
@@ -552,6 +589,8 @@ GPU 标签合并不支持的情况会记录原因并返回原导出流程。
 并传入 `-device cpu/mps` 时关闭 GPU 重采样。此配置不是增加 `-nps`；单病例的一个导出任务
 不会因为增大进程池而自动拆成多个通道任务。
 
+### 进程数与预测步长
+
 `num_processes_segmentation_export` 继续保留 `1`；生产并发需按主机内存和 GPU 显存
 共同配置。已有分割缓存仍复用，切换 CPU/GPU 后如需重新生成分割，应使用新的缓存目录，
 不要清理在途缓存。
@@ -565,6 +604,8 @@ GPU 标签合并不支持的情况会记录原因并返回原导出流程。
 首次加入上述字段的支持涉及应用代码变更，已有 PyInstaller 发布程序须重新执行
 `dev build`，按第 3 节更新完整应用目录。升级后只改外置 JSON，下一次任务启动生效，
 无需再次打包；模型无需重新训练，外部 nnUNet 环境无需重新安装，当前 Worker 无需改造。
+
+### 推理超时和重试
 
 Python 分割阶段的保护参数也放在 `nnuNet_config.json` 中，C# 不增加超时或重试判断：
 
@@ -591,6 +632,8 @@ Linux 下会先终止本次推理进程组，必要时强制结束，并确认�
 Windows 源码运行保留正常推理和有时限的 `taskkill /T /F` 清理尝试；由于未使用
 Windows Job Object 验证孤儿进程树，清理结果不会标记为已确认，因此不自动重试。
 
+#### 外部进程日志和异常退出
+
 原始 stdout/stderr 实时写入任务的 `log/nnunet-*.stdout.log` 和
 `log/nnunet-*.stderr.log`，不依赖 DebugLog 或调试影像开关；开始、结束和重试写入
 RunLog。原始进度不再同步转发到控制台或 DebugLog，监测循环从原始日志检测致命崩溃并
@@ -604,6 +647,8 @@ RunLog。原始进度不再同步转发到控制台或 DebugLog，监测循环�
 内存终止记录排查。两个进程数设为 1 只能减少并发资源占用，不能保证解决所有失败。
 仓库默认 `logger_config.json` 开启 `error_log_file_enabled` 和 `run_log_file_enabled`，关闭 `debug_log_file_enabled`；
 升级时保留的旧配置或显式配置仍优先，若旧配置关闭错误日志，须设为 `true` 后重跑以收集详情。
+
+### 并发、线程和资源日志
 
 多个 Worker 任务同时运行时，应用默认限制每次 ITK 滤镜运算线程数为
 `min(4, CPU 亲和性允许的逻辑 CPU 数)`；不支持亲和性查询的平台使用系统逻辑 CPU 数。
@@ -643,6 +688,8 @@ CLI 为每次运行追加唯一运行标识、PID、boot ID、UTC/monotonic 时�
 外部清理程序仍可能删除日志，应用内的保留规则不能约束服务端清理。
 
 在 Linux 下，外部推理子进程会恢复 PyInstaller 启动前的动态库搜索路径；父进程仍使用自己的打包库。[PyInstaller 外部程序调用说明](https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html#launching-external-programs-from-the-frozen-application)
+
+### 重新构建时保留配置
 
 每次 `dev build` 默认把当前源码 `src/config/*.json` 同步到发布目录和压缩包，包括
 `nnuNet_config.json`、`slice_part_config.json`、`window_presets.json`、`logger_config.json`。

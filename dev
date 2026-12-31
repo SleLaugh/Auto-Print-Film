@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Project command: dev build."""
+"""切图服务的开发环境初始化、构建和命令注册入口。"""
 
 from pathlib import Path
 import sys

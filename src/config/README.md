@@ -1,5 +1,15 @@
 # `slice_part_config.json` 配置说明
 
+[配置文件](slice_part_config.json) · [推理配置](nnuNet_config.json) · [加载和校验](loader.py) · [校验回归](../../tests/test_config_loader.py)
+
+| 要确认什么 | 直接查 |
+| --- | --- |
+| 部位是否支持某种切法 | [能力矩阵](#当前能力矩阵) · [切法与区域](#slice_rules) · [定位图和外扩](#定位图和六面外扩) |
+| 给定层厚使用的权重、设备 | [模型规则](#model_rules) · [层厚与当前模型](#层厚与当前模型) · [推理设备](#外部推理与设备映射) |
+| 标签、回正和范围 | [别名](#label_aliases) · [定位](#localization) · [回正输入](#pose回正输入) · [具名区域](#regions按切法定义区域) · [CPR 几何](#spine_cprcpr-几何选项) |
+| 出片画框、去床板、VRT | [取景](#framing_policy) · [去床板](#remove_table) · [启用 VRT](#给部位启用-vrt) · [肩关节显示标签](#肩关节的-vrt-显示标签) |
+| 新增或修改部位 | [单个部位的结构](#单个部位的结构) · [修改顺序与校验](#修改规则与校验) |
+
 跨阶段职责、旧配置迁移及腹部/四肢的扩展边界见
 [回正与区域配置分离设计](../../docs/superpowers/architecture/2026-11-18-回正与区域配置分离设计.md)。
 
@@ -177,6 +187,8 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 移除该字段后，原带方向标记的缓存也须重新推理；完整命中条件见
 [缓存设计](../../docs/superpowers/architecture/2026-10-08-预处理与分割缓存设计.md)。
 
+#### 层厚与当前模型
+
 层厚区间是闭区间，匹配条件为 `min <= ScanThickness <= max`。区间不能重叠；没有
 任何区间命中时任务会明确失败。所有已启用的 CT 部位在连续 `0.1–5.0 mm` 内使用各自的主模型。
 例如 `1.55`、`3.0`、`4.55`、`5.0` 都命中；`0`、`0.09`、`5.01` 均超出范围。
@@ -202,6 +214,8 @@ JSON 中已有能力的规则后，下一次任务启动即可生效。新增协
 原中厚层模型 `297`、`298` 已退出默认路由。`315` 只保留在
 重采样设备和超时配置中，没有启用的部位规则引用它；`294` 已不在当前模型规则中。
 
+#### 自定义推理配置和模型目录
+
 如需接入自定义模型，可在对应规则中填写 `configuration: "3d_lowres"`、`fold: "all"`
 和实际的 `plans` 名称；其他未填写这些字段的规则仍使用全局默认。
 `plans` 是训练计划名称，实际方案内容保存在 `plans.json`；`all` 对应单独训练的
@@ -220,6 +234,8 @@ nnUNet_results/Dataset<ID>_<名称>/
 使用 `fold_0`。其 `plans.json` 内部 `plans_name=nnUNetPlans24GB` 不改变推理目录查找规则；
 当前沿用 `_plans=nnUNetPlans`，不要只因内部元数据不同就修改全局设置或模型文件。
 实际部署到其他目录命名时，在 701 规则单独填写匹配的 `plans`。
+
+#### 外部推理与设备映射
 
 当前项目入口和 CPU/GPU 映射如下；模型根目录和外部 Python 路径按部署机器调整：
 
@@ -446,6 +462,14 @@ GPU 输入 cubic 重采样、跳过推理后不用的临时掩膜重采样和类
 
 VRT 的显示占比在请求的 `plane_configs[].FillPercent` 中指定，每组旋转视角按同一倍率取景。VRT 定位图由上述相机配置生成，保留完整视野。下面的外扩和定位图字段适用于 MPR、CPR 与椎间隙规则。
 
+#### 肩关节的 VRT 显示标签
+
+校验器先展开业务别名，再核对模型的实际标签名。业务别名可以改名，引用处要一起更新。回正标签展开后必须恰好是同侧肱骨和肩胛骨。将 959 的整根肱骨换成两个自定义的头部、骨干标签会在配置校验阶段被拒绝。
+
+`localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 959 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)
+
+#### 定位图和六面外扩
+
 | 字段 | 说明 |
 | --- | --- |
 | `regions` | 要使用的区域名称数组，必须引用当前部位 `localization.regions` 中已定义的区域。 |
@@ -469,13 +493,15 @@ MPR 直接按第六阶段真实平面求交，交线仅裁到底图边界或曲�
 前后左右四项用于最终成片面内视野；CPR 将前后/左右分别作用到对应 offset 和横向视野，
 上下作用到纵向范围。六个值为 `0.0` 表示该方向不扩展。
 
-椎间隙左右、前后分别可控，例如修改对应规则为：
+椎间隙左右、前后分别可控。示例只展示要合并的字段，保留该切法规则中的其他配置。
 
 ```json
-"face_extension_mm": {
-  "top_mm": 0.0, "bottom_mm": 0.0,
-  "front_mm": 5.0, "back_mm": 5.0,
-  "left_mm": 10.0, "right_mm": 10.0
+{
+  "face_extension_mm": {
+    "top_mm": 0.0, "bottom_mm": 0.0,
+    "front_mm": 5.0, "back_mm": 5.0,
+    "left_mm": 10.0, "right_mm": 10.0
+  }
 }
 ```
 
@@ -492,6 +518,8 @@ MPR 直接按第六阶段真实平面求交，交线仅裁到底图边界或曲�
 
 胸腰椎和全脊柱的五条整体规则默认上下各增加 `50 mm`，前后和左右暂为 `0 mm`；
 需要冠状位左右增加范围时，直接修改对应冠状位规则的 `left_mm`、`right_mm`。
+
+#### 脊柱 CPR 请求与偏移
 
 颈椎、胸椎、腰椎、胸腰椎、全脊柱均可在任务的 `plane_configs` 中显式选择矢状位 CPR，例如：
 
@@ -696,9 +724,3 @@ python -c "from src.config import load_slice_part_config; load_slice_part_config
 ```bash
 python -m pytest -q tests/test_config_loader.py tests/test_segmentation_model_matching.py
 ```
-
-### 肩关节的 VRT 显示标签
-
-校验器先展开业务别名，再核对模型的实际标签名。业务别名可以改名，引用处要一起更新。回正标签展开后必须恰好是同侧肱骨和肩胛骨。将 959 的整根肱骨换成两个自定义的头部、骨干标签会在配置校验阶段被拒绝。
-
-`localization.pose.method=shoulder` 时，`localization.vrt_visible_labels` 列出本部位参加骨骼灰度投射的标签别名。左、右侧分别对应 959 的 `humerus`、`scapula` 和 `clavicula` 加侧别后缀。去肱骨的两套只列肩胛骨与锁骨。同侧两套的回正标签与 MPR 区域均为肱骨和肩胛骨，锁骨仅在扫描到的范围内显示。[肩关节切面和显示规则](../../docs/superpowers/architecture/2026-12-09-肩关节分侧与肱骨显示设计.md)

@@ -1,0 +1,4 @@
+interface:
+  display_name: "送测"
+  short_description: "将选定的个人分支修订合入 SVN 验收分支，记录测试和成片验收结果"
+  default_prompt: "使用 $send-to-test 送测本轮已确认的 SVN 修订，报告 test 修订号、自动化测试和成片验收状态。"

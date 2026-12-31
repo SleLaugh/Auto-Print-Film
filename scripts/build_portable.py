@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from urllib.error import URLError
 import urllib.request
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +120,40 @@ def _run(command, runtime, *, cwd=None, capture=False):
     )
 
 
+def _download_archive(url, stream):
+    """网络中断时最多重试两次，归档仍须通过完整 SHA256 校验。"""
+    length = None
+    for attempt in range(3):
+        offset = stream.tell()
+        request = urllib.request.Request(url, headers={"User-Agent": BUILD_TOOL})
+        if offset and length:
+            request.add_header("Range", f"bytes={offset}-")
+        if attempt:
+            _log(f"重新请求 Python 归档（第 {attempt} 次重试）…")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                if response.status == 200:
+                    # 服务器可能忽略范围请求，此时从头写入完整文件。
+                    stream.seek(0)
+                    stream.truncate()
+                    length = int(response.headers.get("Content-Length") or 0)
+                elif not length or response.status != 206 or response.headers.get("Content-Range") != (
+                    f"bytes {offset}-{length - 1}/{length}"
+                ):
+                    raise ValueError("Python 归档续传范围错误，请检查网络后重试")
+                shutil.copyfileobj(response, stream)
+            if not length or stream.tell() == length:
+                return
+        except URLError as error:
+            # 建连时 urllib 会包装底层异常。保留 HTTP 错误等非连接异常的原始信息。
+            if not isinstance(error.reason, (ConnectionError, TimeoutError)) or attempt == 2:
+                raise
+        except (ConnectionError, TimeoutError, IncompleteRead) as error:
+            if attempt == 2:
+                raise OSError(f"Python 归档下载中断：{error}") from error
+    raise ValueError("Python 归档下载不完整，请检查网络后重试")
+
+
 def download_python(cache, settings):
     downloads = cache / "downloads"
     _safe_directory(downloads)
@@ -126,13 +162,11 @@ def download_python(cache, settings):
         raise ValueError("Python 下载缓存不能是符号链接")
     if archive.is_file() and _sha256(archive) == settings["python_sha256"]:
         return archive
-    _log(f"下载 Python {settings['python_version']}（首次构建）…")
+    _log(f"下载 Python {settings['python_version']}…")
     with tempfile.NamedTemporaryFile(dir=downloads, prefix=".download-", delete=False) as stream:
         temporary = Path(stream.name)
         try:
-            request = urllib.request.Request(settings["python_url"], headers={"User-Agent": BUILD_TOOL})
-            with urllib.request.urlopen(request, timeout=60) as response:
-                shutil.copyfileobj(response, stream)
+            _download_archive(settings["python_url"], stream)
             stream.close()
             if _sha256(temporary) != settings["python_sha256"]:
                 raise ValueError("Python 归档 SHA256 校验失败")
@@ -489,8 +523,12 @@ def install_command(source=PROJECT_ROOT, *, destination=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="项目命令：dev build 生成可移动发布包到 dist/")
+    parser = argparse.ArgumentParser(description="切图服务开发和发布命令")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "init", help="初始化 Python 3.11 开发环境，检查推理环境和模型",
+        description="创建或复用 .venv 并安装锁定依赖。新建时可用 PYTHON_BIN 指定 Python 3.11。",
+    )
     build = commands.add_parser("build", help="构建可执行程序、内部依赖和外置配置")
     build.add_argument("--refresh-runtime", action="store_true", help="重新安装依赖缓存")
     config = build.add_mutually_exclusive_group()
@@ -502,7 +540,12 @@ def main(argv=None):
     commands.add_parser("install-command", help="一次性注册裸命令 dev 到 ~/.local/bin")
     arguments = parser.parse_args(argv)
     try:
-        if arguments.command == "install-command":
+        if arguments.command == "init":
+            from scripts.init_env import init_environment
+
+            _require_software_admin()
+            init_environment(PROJECT_ROOT)
+        elif arguments.command == "install-command":
             install_command()
         else:
             build_portable(refresh=arguments.refresh_runtime, reset_config=arguments.reset_config)

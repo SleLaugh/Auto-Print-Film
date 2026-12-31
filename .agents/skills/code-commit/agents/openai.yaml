@@ -1,0 +1,4 @@
+interface:
+  display_name: "提交代码"
+  short_description: "审阅、修复并复审，确认没有遗留问题后整理对话并提交个人分支"
+  default_prompt: "使用 $code-commit 提交代码，先审阅并修复问题，复审和必要验证全部通过后再整理并提交本轮改动。"

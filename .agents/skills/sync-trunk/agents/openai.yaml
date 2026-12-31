@@ -1,0 +1,4 @@
+interface:
+  display_name: "同步主干"
+  short_description: "把已定版的 SVN 主干改动合回本人开发分支，验证并提交同步结果"
+  default_prompt: "使用 $sync-trunk 同步主干，将尚未合入的稳定修订合回我的 SVN 个人分支，验证后提交。"

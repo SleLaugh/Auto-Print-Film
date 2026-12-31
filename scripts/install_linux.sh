@@ -3,9 +3,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# 受管工作站只允许管理员配置项目依赖，普通机器沿用原流程。
+# 受管工作站保留旧安装入口的管理员限制，个人副本使用 ./dev init。
 if [[ -e /data/.apf-software-admin && ! -O /data/.apf-software-admin ]]; then
-    echo "本机软件和依赖由管理员维护，请使用已配置的 .venv。" >&2
+    echo "本机仅管理员可运行此脚本，请在个人项目根目录执行 ./dev init。" >&2
     exit 1
 fi
 

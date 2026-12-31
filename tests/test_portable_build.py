@@ -669,29 +669,46 @@ def test_cache_key_is_stable_for_settings_order_and_application_only_changes(sou
     assert build_portable.runtime_key(source, reordered) == original
 
 
-def test_managed_host_rejects_install_for_non_owner(monkeypatch, tmp_path):
+def test_managed_host_reserves_command_registration_for_admin(monkeypatch, tmp_path):
     marker = build_portable.SOFTWARE_ADMIN_FILE
     marker.touch()
     build_portable._require_software_admin()
     uid = marker.stat().st_uid
     monkeypatch.setattr(build_portable.os, "geteuid", lambda: uid + 1)
-    with pytest.raises(PermissionError, match="管理员"):
+    with pytest.raises(PermissionError, match="管理员.*注册 dev"):
         build_portable.install_command(destination=tmp_path / "dev")
     assert not (tmp_path / "dev").is_symlink()
 
 
-def test_managed_host_allows_non_owner_to_reuse_but_not_install_or_refresh(monkeypatch, tmp_path):
+def test_managed_host_non_admin_can_install_reuse_and_refresh_project_runtime(
+    source, monkeypatch, tmp_path,
+):
     marker = build_portable.SOFTWARE_ADMIN_FILE
     marker.touch()
     uid = marker.stat().st_uid
     monkeypatch.setattr(build_portable.os, "geteuid", lambda: uid + 1)
-    monkeypatch.setattr(build_portable, "runtime_key", lambda source, settings: "test")
-    with pytest.raises(PermissionError, match="管理员"):
-        build_portable.ensure_runtime(tmp_path, {}, tmp_path)
+    settings = build_portable.build_settings(source)
+    cache = source / ".build-cache"
+    archive = tmp_path / "python.tar.gz"
+    write_tar(archive, [("python/bin/python3", "file", "test interpreter")])
+    monkeypatch.setattr(build_portable, "download_python", Mock(return_value=archive))
+    run = Mock()
+    monkeypatch.setattr(build_portable, "_run", run)
 
-    runtime = tmp_path / "runtime/test/python"
-    runtime.mkdir(parents=True)
-    write_json(runtime.parent / "READY.json", {"key": "test"})
-    assert build_portable.ensure_runtime(tmp_path, {}, tmp_path) == runtime
-    with pytest.raises(PermissionError, match="管理员"):
-        build_portable.ensure_runtime(tmp_path, {}, tmp_path, refresh=True)
+    runtime = build_portable.ensure_runtime(source, settings, cache)
+    assert runtime == cache / "runtime" / build_portable.runtime_key(source, settings) / "python"
+    install, check = run.call_args_list
+    command, staging = install.args
+    assert staging.is_relative_to(cache / "runtime")
+    assert command[0] == staging / "bin/python3"
+    assert "install" in command and command[command.index("--cache-dir") + 1] == cache / "pip"
+    assert check.args[0][-1] == "check"
+
+    run.reset_mock()
+    assert build_portable.ensure_runtime(source, settings, cache) == runtime
+    run.assert_not_called()
+    assert build_portable.ensure_runtime(source, settings, cache, refresh=True) == runtime
+    assert run.call_count == 2
+    (source / "requirements.txt").write_text("stub==2.0\n", encoding="utf-8")
+    assert build_portable.ensure_runtime(source, settings, cache) != runtime
+    assert run.call_count == 4

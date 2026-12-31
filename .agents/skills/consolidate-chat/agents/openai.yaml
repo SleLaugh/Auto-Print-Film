@@ -1,4 +1,4 @@
 interface:
   display_name: "整理对话"
-  short_description: "将对话里的决定、约束和待办归入项目文档，核对后续开发的阅读入口"
-  default_prompt: "使用 $consolidate-chat 整理本轮对话，把今后开发需要的规则、要求和待处理事项写入对应文档，核对删除对话后仍能找到。"
+  short_description: "提炼可复用的知识与判断依据，只补充项目文档中缺失的要点"
+  default_prompt: "使用 $consolidate-chat 提炼下次能用的知识点，按需更新原文档，省略操作流水和已有内容。"

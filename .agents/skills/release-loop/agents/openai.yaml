@@ -1,0 +1,4 @@
+interface:
+  display_name: "回环处理"
+  short_description: "从个人分支提交、送测并发布到 Git，再把定版主干合回原分支"
+  default_prompt: "使用 $release-loop 对当前个人分支执行回环处理，完成提交、送测、自动化和成片验收、主干定版、Git 推送及主干回合并。"

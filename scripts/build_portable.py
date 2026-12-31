@@ -239,13 +239,13 @@ def validate_runtime_links(runtime):
 
 
 def _require_software_admin():
-    """受管工作站由标记文件的所有者安装软件，未启用此约定的主机保持原样。"""
+    """仅注册裸命令 dev 时检查受管工作站的管理员身份。"""
     try:
         owner = SOFTWARE_ADMIN_FILE.stat().st_uid
     except FileNotFoundError:
         return
     if owner != os.geteuid():
-        raise PermissionError("本机软件和构建依赖由管理员维护，请联系管理员安装。")
+        raise PermissionError("本机仅管理员可注册 dev 命令，请在项目根目录使用 ./dev。")
 
 
 def ensure_runtime(source, settings, cache, *, refresh=False):
@@ -260,7 +260,6 @@ def ensure_runtime(source, settings, cache, *, refresh=False):
         validate_runtime_links(installed / "python")
         _log("复用独立构建环境缓存。")
         return installed / "python"
-    _require_software_admin()
     archive = download_python(cache, settings)
     temporary = Path(tempfile.mkdtemp(prefix=".install-", dir=runtime_cache))
     try:
@@ -543,7 +542,6 @@ def main(argv=None):
         if arguments.command == "init":
             from scripts.init_env import init_environment
 
-            _require_software_admin()
             init_environment(PROJECT_ROOT)
         elif arguments.command == "install-command":
             install_command()

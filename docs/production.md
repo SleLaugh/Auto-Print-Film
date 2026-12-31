@@ -17,11 +17,9 @@
 ```
 
 `build.sh` 会调用同目录的 `./dev build`，可以使用相同的构建参数，例如
-`./build.sh --keep-config`。原来的 `dev build` 仍然可用，直接调用脚本时使用
-`./dev build` 即可。
+`./build.sh --keep-config`。两种方式都无需注册命令。
 
-在构建环境已就绪或有权安装构建依赖时，无需注册命令即可运行 `./build.sh` 或 `./dev build`。要使用裸命令
-`dev build`，先注册一次：
+如需直接输入 `dev build`，有[注册权限](#受管工作站的安装权限)的用户可用下面的命令注册一次。
 
 ```bash
 ./dev install-command
@@ -35,16 +33,17 @@ nnUNet、PyTorch、CUDA 和模型继续使用现有外部环境，不打入应�
 
 ### 受管工作站的安装权限
 
+普通开发者在自己的可写工作副本中直接执行以下命令，无需 `sudo`。
+
+| 命令 | 作用范围 |
+| --- | --- |
+| [`./dev init`](../README.md#新机器一键初始化) | 在当前项目的 `.venv` 安装锁定的开发依赖。已有 `.venv` 是符号链接时停止，避免写入共享环境。 |
+| `./dev build` | 首次构建或依赖变化时在 `.build-cache` 准备独立环境，匹配时复用缓存。产物写到 `dist`。 |
+| `./dev build --refresh-runtime` | 重新安装当前项目的构建依赖并打包，保留开发环境。 |
+
 工作站用 `/data/.apf-software-admin` 的文件所有者标识软件管理员。只有该用户可运行
-`./dev init`、`bash scripts/install_linux.sh`、`./dev install-command`，或在首次构建、依赖变化和
-`--refresh-runtime` 时安装构建依赖。没有该标记的机器沿用原安装流程。
-
-其他开发者使用已配置的 `.venv`。构建缓存匹配且校验通过时可直接构建。
-需要安装或刷新依赖时，请联系管理员配置环境。此检查只覆盖上述项目入口。
-
-开发机可按[新机器一键初始化](../README.md#新机器一键初始化)准备工作副本。
-`./dev init` 只在项目的 `.venv` 安装锁定包，与 `./dev build` 的构建缓存、发布版本约束和外部推理环境互相独立。
-使用便携发布包的生产机器无需运行初始化命令。
+`./dev install-command` 和旧安装脚本 `bash scripts/install_linux.sh`。没有该标记的机器沿用原流程。
+以上命令不授予系统或公共环境的写权限。使用便携发布包的生产机器无需运行初始化命令。
 
 ## 2. 发布产物
 
@@ -711,7 +710,7 @@ dev build --keep-config
 依赖组合变化后下次构建使用新的缓存；主动重新准备当前组合可执行：
 
 ```bash
-dev build --refresh-runtime
+./dev build --refresh-runtime
 ```
 
 构建失败保留上次完整产物，只清理本次临时构建文件。工具仅替换自身生成的应用目录及对应压缩包/校验文件，不清空整个 `dist`。构建过程中不要同时编辑产物配置或启动另一个构建。

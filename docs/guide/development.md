@@ -18,8 +18,9 @@ VS Code 统一打开 `$HOME/code/AI切图/AI切图.code-workspace`，在切图�
 `$HOME/result/AutoPrintFilm/debug/<本次目录>` 与 `$HOME/cache/AutoPrintFilm/debug/<本次目录>`。
 同一人连续或同时调试也不会清理前一次的成片。命令行服务仍由调用方指定输入、输出和缓存。
 
-受管工作站提供预先配置的 `.venv`。安装项目依赖、注册 `dev` 命令和新建或刷新构建环境
-由管理员负责。已有构建缓存匹配时仍可直接运行 `./dev build`。
+受管工作站的普通开发者可在个人工作副本中运行 `./dev init`，在 VS Code 选择 `.venv/bin/python`。
+如果已有的 `.venv` 是共享环境的符号链接，初始化会停止。请先核对链接，保留共享目标，只移走个人副本中的链接后再初始化。
+打包直接运行 `./dev build`，需要重装构建依赖时运行 `./dev build --refresh-runtime`。这两条命令都不依赖开发环境。
 详见[受管工作站的安装权限](../production.md#受管工作站的安装权限)。
 
 ## Linux / macOS 安装依赖

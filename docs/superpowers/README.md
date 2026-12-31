@@ -6,7 +6,7 @@
 
 | 问题 | 设计或指南 | 直接核对 | 回归用例 |
 | --- | --- | --- | --- |
-| 开发环境、依赖或构建 | [初始化](architecture/2026-12-31-开发环境初始化设计.md) · [部署](../production.md) | [开发入口](../../dev) | [初始化](../../tests/test_dev_init.py) |
+| 开发环境、依赖或构建 | [初始化](architecture/2026-12-31-开发环境初始化设计.md) · [部署](../production.md) | [开发入口](../../dev) · [构建](../../scripts/build_portable.py) | [初始化](../../tests/test_dev_init.py) · [构建](../../tests/test_portable_build.py) |
 | 参数传错、默认值、切法不支持 | [请求与配置](architecture/README.md#请求与配置) | [CLI](../../main.py) · [配置加载](../../src/config/loader.py) | [状位参数](../../tests/test_main_plane_configs.py) |
 | 某部位、某层厚匹配哪个模型 | [模型规则](../../src/config/README.md#model_rules) · [外部推理](../guide/inference.md) | [部位配置](../../src/config/slice_part_config.json) · [分割](../../src/stages/stage_segmentation.py) | [层厚边界](../../tests/test_segmentation_model_matching.py) |
 | 阶段顺序、缓存、错误和报告 | [流水线与交付](architecture/README.md#流水线与交付) · [跨序列复用](../series-reuse.md) | [流水线](../../src/core/pipeline.py) · [报告](../../src/core/delivery_report.py) | [阶段契约](../../tests/test_stage_result_contracts.py) |

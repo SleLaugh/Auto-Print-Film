@@ -24,15 +24,30 @@ def test_init_dispatches_without_building(monkeypatch, tmp_path):
     assert calls == [ROOT]
 
 
-def test_init_denied_before_creating_environment(tmp_path, monkeypatch, capsys):
+def test_managed_host_non_admin_installs_into_project_venv(tmp_path, monkeypatch):
     marker = tmp_path / "software-admin"
     marker.touch()
     monkeypatch.setattr(build_portable, "SOFTWARE_ADMIN_FILE", marker)
     monkeypatch.setattr(build_portable.os, "geteuid", lambda: marker.stat().st_uid + 1)
     monkeypatch.setattr(build_portable, "PROJECT_ROOT", tmp_path)
-    assert build_portable.main(["init"]) == 1
-    assert "管理员" in capsys.readouterr().out
-    assert not (tmp_path / ".venv").exists()
+    monkeypatch.setenv("PIP_TARGET", str(tmp_path / "outside"))
+    python = tmp_path / ".venv/bin/python"
+    prepare = Mock(return_value=python)
+    run = Mock()
+    monkeypatch.setattr(init_env, "prepare_python", prepare)
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert build_portable.main(["init"]) == 0
+    prepare.assert_called_once_with(tmp_path)
+    install, check, probe = run.call_args_list
+    for call in (install, check, probe):
+        assert call.args[0][0] == python
+        assert call.kwargs["cwd"] == tmp_path
+    assert "--require-virtualenv" in install.args[0]
+    assert install.args[0][-2:] == ["-r", "requirements-dev.lock.txt"]
+    assert "PIP_TARGET" not in install.kwargs["env"]
+    assert check.args[0][-1] == "check"
+    assert probe.args[0][-1] == "scripts.check_dev_env"
 
 
 def test_invalid_explicit_python_never_falls_back(tmp_path, monkeypatch):
